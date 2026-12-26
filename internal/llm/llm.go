@@ -9,8 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // DefaultBaseURL is the public DeepSeek Messages endpoint.
@@ -122,9 +125,68 @@ func wireMessages(msgs []Message) []map[string]any {
 	return out
 }
 
-// Stream performs one call, reporting UI stream chunks through emit.
-// On error the partial result gathered so far is returned with it.
+// apiError is a refusal from the model API.
+type apiError struct {
+	status int
+	body   string
+	after  time.Duration // from Retry-After
+}
+
+func (e *apiError) Error() string { return fmt.Sprintf("model API returned %d: %s", e.status, e.body) }
+
+// ContextExceeded reports whether the conversation was too long for the model.
+func ContextExceeded(err error) bool {
+	var e *apiError
+	if !errors.As(err, &e) || (e.status != 400 && e.status != 413) {
+		return false
+	}
+	body := strings.ToLower(e.body)
+	return e.status == 413 || strings.Contains(body, "context") && (strings.Contains(body, "length") ||
+		strings.Contains(body, "window") || strings.Contains(body, "maximum")) || strings.Contains(body, "prompt is too long")
+}
+
+// retryDelay is the first backoff step. Tests shorten it.
+var retryDelay = time.Second
+
+const attempts = 5
+
+// Stream performs one call, reporting UI stream chunks through emit. Rate
+// limits, overload and dropped connections are retried while nothing has been
+// shown. On error the partial result gathered so far is returned with it.
 func (c *Client) Stream(ctx context.Context, r Request, emit func(map[string]any)) (Result, error) {
+	shown := false
+	wrapped := func(chunk map[string]any) {
+		shown = true
+		emit(chunk)
+	}
+	for try := 1; ; try++ {
+		res, err := c.once(ctx, r, wrapped)
+		if err == nil || shown || try == attempts || ctx.Err() != nil {
+			return res, err
+		}
+		wait := retryDelay << (try - 1)
+		var api *apiError
+		var network net.Error
+		switch {
+		case errors.As(err, &api):
+			if api.status != 408 && api.status != 429 && api.status < 500 {
+				return res, err
+			}
+			wait = max(wait, api.after)
+		case !errors.As(err, &network) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, errCut):
+			return res, err
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return res, ctx.Err()
+		}
+	}
+}
+
+var errCut = errors.New("model stream ended early")
+
+func (c *Client) once(ctx context.Context, r Request, emit func(map[string]any)) (Result, error) {
 	var res Result
 	body := map[string]any{
 		"model": r.Model, "stream": true, "max_tokens": r.MaxTokens,
@@ -171,7 +233,8 @@ func (c *Client) Stream(ctx context.Context, r Request, emit func(map[string]any
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
-		return res, fmt.Errorf("model API returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return res, &apiError{resp.StatusCode, strings.TrimSpace(string(msg)), min(time.Duration(max(secs, 0))*time.Second, time.Minute)}
 	}
 	return parse(resp.Body, emit)
 }
@@ -302,7 +365,7 @@ func parse(r io.Reader, emit func(map[string]any)) (Result, error) {
 		return res, err
 	}
 	if !done {
-		return res, errors.New("model stream ended early")
+		return res, errCut
 	}
 	emit(map[string]any{"type": "usage", "usage": res.Usage})
 	return res, nil

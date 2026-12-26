@@ -20,14 +20,14 @@ The DeepSeek Harness web UI, with the back end rewritten in Go.</p>
 - **Small.** One ~40 MB binary, web UI included.
 - **Easy to install.** No Node.js, no `npm install`, no dependency tree.
 - **Familiar.** The same interface as DeepSeek Harness.
-- **Readable.** About 3,000 lines of Go.
+- **Readable.** About 3,800 lines of Go.
 
 ## Benchmarks
 
 | | DeepGo | DeepSeek Harness 0.4.0-alpha.1 |
 |---|---:|---:|
-| Time to first page response | **~22 ms** | ~2,100 ms |
-| Memory, idle with the UI open (PSS) | **~55 MB** | ~218 MB |
+| Time to first page response | **~20 ms** | ~2,300 ms |
+| Memory, idle with the UI open (PSS) | **~57 MB** | ~216 MB |
 | Installed size | **~40 MB** | ~850 MB, plus Node.js |
 
 Medians of 9 runs after one warm-up run, on Linux x86_64 (2 vCPU Xeon 2.1 GHz,
@@ -66,24 +66,41 @@ export DEEPSEEK_API_KEY=sk-...    # or enter it in Settings → Models
 ```
 
 The browser opens on a tokenised `127.0.0.1` URL. Flags: `-port`, `-data`
-(default `~/.deepgo`), `-workspace`, `-model`, `-max-steps`, `-no-open`.
+(default `~/.deepgo`), `-workspace`, `-model`, `-max-steps`, `-context-window`,
+`-no-open`.
 `DEEPSEEK_BASE_URL` points at another Messages-compatible endpoint.
 
 ## What works
 
 - Chat with streaming text and reasoning
-- Tools: `bash`, `read`, `write`, `edit`, `glob`, `grep`
 - Allow / Reject prompts, and the three permission presets
 - Workspaces, folder picker, sessions saved as JSONL, Trajectory view
 - Stop button, step limit, model and effort selection, API key from the UI
+- Project notes from `AGENTS.md` and `CLAUDE.md`
+- Retries with backoff on rate limits, overload and dropped connections
+- Long conversations are summarised automatically at 80% of the context window
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `bash` | Shell commands, with background jobs; long output keeps its start and end |
+| `job_output`, `job_kill` | Read and stop background jobs |
+| `read` | Line-numbered text; refuses binary files, cuts very long lines |
+| `write`, `edit` | Atomic writes; a file must have been read, and not changed since |
+| `glob`, `grep` | Respect `.gitignore`; `grep` searches on all cores |
+| `web_fetch` | Reads a public web page as text; private networks are refused |
+| `todo_write` | Task list, shown in the UI |
+
+Neighbouring `read`, `glob` and `grep` calls run in parallel.
 
 ## What does not work yet
 
 The UI is the full original one, so it shows controls that DeepGo does not back:
-plugins, automation tasks, subagents, skills, web search and fetch, MCP,
-terminal panel, attachments and images, context compaction, session fork,
-export, feedback, remote connection, and changing settings other than the API
-key. Using them does nothing or returns "not supported by DeepGo yet".
+plugins, automation tasks, subagents, skills, web search, MCP, terminal panel,
+attachments and images, manual compaction, session fork, export, feedback,
+remote connection, and changing settings other than the API key. Using them does
+nothing or returns "not supported by DeepGo yet".
 
 ## Safety
 
@@ -92,7 +109,12 @@ key. Using them does nothing or returns "not supported by DeepGo yet".
   access is **not** restricted.
 - Without it (including macOS and Windows) every shell command asks for
   approval unless the session is set to Full Access.
-- `write` and `edit` are limited to the workspace, symlinks included.
+- `write` and `edit` are limited to the workspace (unless the session has Full
+  Access), symlinks included.
+- `web_fetch` asks before each request unless the session has Full Access, and
+  never connects to loopback or private addresses. Behind an HTTP proxy the
+  address check happens before the request, not on the connection itself.
+- Background jobs run until they finish, are killed, or DeepGo exits.
 - `read`, `glob`, `grep` and sandboxed commands **can read files outside the
   workspace**, and what they read is sent to the model.
 - The state directory (holding the API key) is refused to the file tools, and

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -13,9 +14,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"deepgo/internal/app"
@@ -32,7 +35,8 @@ func main() {
 	dir := flag.String("data", envOr("DEEPGO_HOME", filepath.Join(home, ".deepgo")), "private state directory")
 	workspace := flag.String("workspace", "", "workspace to open (default: the current directory on first run)")
 	model := flag.String("model", "deepseek-flash", "default model")
-	steps := flag.Int("max-steps", 50, "model calls allowed in one turn")
+	steps := flag.Int("max-steps", 100, "model calls allowed in one turn")
+	window := flag.Int("context-window", 1<<20, "model context size in tokens; long chats are summarised at 80%")
 	noOpen := flag.Bool("no-open", false, "do not open a browser")
 	flag.Parse()
 
@@ -40,7 +44,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a, err := app.New(app.Config{Dir: abs, UserHome: home, DefaultModel: *model, MaxSteps: *steps,
+	a, err := app.New(app.Config{Dir: abs, UserHome: home, DefaultModel: *model, MaxSteps: *steps, ContextWindow: *window,
 		APIKey: os.Getenv("DEEPSEEK_API_KEY"), BaseURL: envOr("DEEPSEEK_BASE_URL", llm.DefaultBaseURL)})
 	if err != nil {
 		log.Fatal(err)
@@ -74,7 +78,16 @@ func main() {
 		openBrowser(url)
 	}
 	srv := &http.Server{Handler: &server.Server{App: a, Token: token, Addr: addr}, ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(srv.Serve(ln))
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	go func() {
+		<-stop.Done()
+		srv.Close()
+	}()
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		log.Print(err)
+	}
+	a.Close() // background jobs run in their own process groups
 }
 
 func envOr(name, fallback string) string {

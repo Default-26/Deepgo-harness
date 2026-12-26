@@ -32,7 +32,7 @@ type Event struct {
 	Seq             int    `json:"seq"`
 	Time            int64  `json:"time"`
 	Data            M      `json:"data"`
-	SurfaceOp       string `json:"surfaceOp,omitempty"`
+	SurfaceOp       any    `json:"surfaceOp,omitempty"` // "append" or a replace range
 	SourceEventSeqs []int  `json:"sourceEventSeqs,omitempty"`
 	Ignorable       bool   `json:"ignorable,omitempty"`
 }
@@ -55,6 +55,9 @@ type session struct {
 	revision int
 	attempt  M // the assistant stream in progress
 	sent     M // projections last published
+
+	files tools.Files // what the model has read
+	jobs  tools.Jobs  // background commands
 }
 
 type workspace struct {
@@ -84,12 +87,13 @@ type Selection struct {
 
 // Config configures an App.
 type Config struct {
-	Dir          string // private state directory
-	UserHome     string
-	BaseURL      string
-	APIKey       string // from the environment; overrides a stored key
-	DefaultModel string
-	MaxSteps     int
+	ContextWindow int    // tokens; 0 means the default
+	Dir           string // private state directory
+	UserHome      string
+	BaseURL       string
+	APIKey        string // from the environment; overrides a stored key
+	DefaultModel  string
+	MaxSteps      int
 }
 
 type approval struct {
@@ -381,12 +385,16 @@ func (a *App) projections(s *session) M {
 	outline := []M{}
 	blank := true
 	turns, steps := 0, 0
+	var todos any
 	usage := llm.Usage{}
 	for _, e := range s.events {
 		switch e.Type {
 		case "session/title":
 			title = e.Data["title"]
+		case "todo/write":
+			todos = e.Data["todos"]
 		case "turn/start":
+			todos = nil
 			turns++
 			blank = false
 			outline = append(outline, M{"turn": e.Data["turn"], "seq": e.Seq, "prompt": "", "response": ""})
@@ -429,6 +437,7 @@ func (a *App) projections(s *session) M {
 		"tokenUsage": M{"uncachedInputTokens": usage.InputTokens, "outputTokens": usage.OutputTokens,
 			"cacheReadTokens": usage.CacheReadTokens, "cacheWriteTokens": 0},
 		"goal":             nil,
+		"todos":            todos,
 		"workingDirectory": s.Cwd,
 		"modelSelection":   M{"lastUsed": lastUsed, "next": sel},
 		"sessionStats":     M{"turns": turns, "steps": steps, "llmMs": 0, "toolMs": 0, "ttftMs": 0, "ttftSteps": 0, "decodeMs": 0, "decodeTokens": 0},
@@ -487,4 +496,20 @@ func (a *App) workspace(id string) (*workspace, error) {
 		return nil, errors.New("workspace not found: " + id)
 	}
 	return a.saved.Workspaces[i], nil
+}
+
+// Close stops background commands. Sessions are already on disk.
+func (a *App) Close() {
+	a.mu.Lock()
+	var all []*session
+	for _, s := range a.sessions {
+		if s.cancel != nil {
+			s.cancel()
+		}
+		all = append(all, s)
+	}
+	a.mu.Unlock()
+	for _, s := range all {
+		s.jobs.Close()
+	}
 }

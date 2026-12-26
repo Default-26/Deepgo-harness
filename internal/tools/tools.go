@@ -2,20 +2,14 @@
 package tools
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
-	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"time"
 
 	"deepgo/internal/llm"
 )
@@ -32,7 +26,7 @@ var rank = map[string]int{ReadOnly: 0, WorkspaceWrite: 1, FullAccess: 2}
 // ValidMode reports whether m names a permission mode.
 func ValidMode(m string) bool { _, ok := rank[m]; return ok }
 
-const maxOutput = 64 << 10
+const maxOutput = 64 << 10 // bytes of tool output given to the model
 
 // Env is the context one tool call runs in.
 type Env struct {
@@ -42,6 +36,10 @@ type Env struct {
 	Mode    string
 	// Approve asks the user and blocks until they answer.
 	Approve func(ctx context.Context, reason, detail string) (bool, error)
+	// Files remembers what the model has seen, so it cannot overwrite blind.
+	Files *Files
+	// Jobs holds background commands.
+	Jobs *Jobs
 }
 
 type args struct {
@@ -61,6 +59,10 @@ type args struct {
 	Sandbox     string  `json:"sandbox_permissions"`
 	Justify     string  `json:"justification"`
 	Description string  `json:"description"`
+	Background  bool    `json:"run_in_background"`
+	JobID       string  `json:"job_id"`
+	WaitMs      float64 `json:"waitMs"`
+	URL         string  `json:"url"`
 }
 
 func obj(required []string, props map[string]any) map[string]any {
@@ -79,23 +81,35 @@ func Definitions() []llm.Tool {
 		p["justification"] = str("Required with sandbox_permissions: one sentence telling the user why.")
 		return p
 	}
+	boolean := func(d string) map[string]any { return map[string]any{"type": "boolean", "description": d} }
 	return []llm.Tool{
-		{Name: "bash", Description: "Run a bash command in the workspace.", Parameters: obj([]string{"command"}, escalate(map[string]any{
+		{Name: "bash", Description: "Run a bash command in the workspace. Each call is a new shell. Long output keeps its start and end.", Parameters: obj([]string{"command"}, escalate(map[string]any{
 			"command": str("The command to run."), "description": str("What the command does, in 5-10 words."),
-			"workdir": str("Working directory; defaults to the workspace."), "timeoutMs": num("Timeout in milliseconds, default 120000, max 600000.")}))},
+			"workdir": str("Working directory; defaults to the workspace."), "timeoutMs": num("Timeout in milliseconds, default 120000, max 600000."),
+			"run_in_background": boolean("For servers and long tasks: return a job id at once. Read it with job_output, stop it with job_kill.")}))},
+		{Name: "job_output", Description: "Read new output of a background job.", Parameters: obj([]string{"job_id"}, map[string]any{
+			"job_id": str("Job id."), "waitMs": num("Wait up to this long for the job to finish, max 60000.")})},
+		{Name: "job_kill", Description: "Stop a background job.", Parameters: obj([]string{"job_id"}, map[string]any{"job_id": str("Job id.")})},
 		{Name: "read", Description: "Read a text file with line numbers.", Parameters: obj([]string{"file_path"}, map[string]any{
 			"file_path": str("Path to read."), "offset": num("1-based first line."), "limit": num("Maximum lines, default 2000.")})},
-		{Name: "write", Description: "Create or overwrite a file.", Parameters: obj([]string{"file_path", "content"}, escalate(map[string]any{
+		{Name: "write", Description: "Create or fully replace a text file. An existing file must be read first.", Parameters: obj([]string{"file_path", "content"}, escalate(map[string]any{
 			"file_path": str("Path to write."), "content": str("Full file content.")}))},
-		{Name: "edit", Description: "Replace literal text in a file.", Parameters: obj([]string{"file_path", "old_string", "new_string"}, escalate(map[string]any{
-			"file_path": str("Path to edit."), "old_string": str("Text to replace."), "new_string": str("Replacement."),
-			"replace_all": map[string]any{"type": "boolean", "description": "Replace every match."}}))},
-		{Name: "glob", Description: "Find files by glob pattern (supports **).", Parameters: obj([]string{"pattern"}, map[string]any{
+		{Name: "edit", Description: "Replace literal text in a file. Read the file first. old_string must be unique unless replace_all is set.", Parameters: obj([]string{"file_path", "old_string", "new_string"}, escalate(map[string]any{
+			"file_path": str("Path to edit."), "old_string": str("Text to replace, without line numbers."), "new_string": str("Replacement."),
+			"replace_all": boolean("Replace every match.")}))},
+		{Name: "glob", Description: "Find files by glob pattern (supports ** and {a,b}), newest first. Respects .gitignore.", Parameters: obj([]string{"pattern"}, map[string]any{
 			"pattern": str("Glob pattern."), "path": str("Directory to search.")})},
-		{Name: "grep", Description: "Search file contents with a regular expression.", Parameters: obj([]string{"pattern"}, map[string]any{
-			"pattern": str("Regular expression."), "path": str("File or directory."), "include": str("Filename glob filter.")})},
+		{Name: "grep", Description: "Search file contents with a regular expression (RE2). Results are grouped by file. Respects .gitignore.", Parameters: obj([]string{"pattern"}, map[string]any{
+			"pattern": str("Regular expression."), "path": str("File or directory."), "include": str("Filename glob filter, e.g. *.go or *.{js,ts}.")})},
+		{Name: "web_fetch", Description: "Fetch a public web page and return its text.", Parameters: obj([]string{"url"}, map[string]any{"url": str("http or https URL.")})},
+		{Name: "todo_write", Description: "Record the task list for multi-step work and keep it current. Send the whole list each time.", Parameters: obj([]string{"todos"}, map[string]any{
+			"todos": map[string]any{"type": "array", "items": obj([]string{"content", "status"}, map[string]any{
+				"content": str("Short imperative task."), "status": map[string]any{"type": "string", "enum": []string{"pending", "in_progress", "completed"}}})}})},
 	}
 }
+
+// Parallel reports whether calls to a tool may run at the same time.
+func Parallel(name string) bool { return name == "read" || name == "glob" || name == "grep" }
 
 // Run executes one tool call and returns its output.
 func Run(ctx context.Context, env Env, name, raw string) (string, error) {
@@ -126,6 +140,12 @@ func Run(ctx context.Context, env Env, name, raw string) (string, error) {
 		return change(env, mode, name, a)
 	case "glob", "grep":
 		return search(ctx, env, name, a)
+	case "job_output":
+		return env.Jobs.output(ctx, a)
+	case "job_kill":
+		return env.Jobs.kill(a.JobID)
+	case "web_fetch":
+		return fetch(ctx, env, mode, a.URL)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }
@@ -191,290 +211,4 @@ func (env Env) target(p string) (string, error) {
 		}
 	}
 	return full, nil
-}
-
-func read(env Env, a args) (string, error) {
-	p, err := env.target(a.FilePath)
-	if err != nil {
-		return "", err
-	}
-	info, err := os.Stat(p)
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", errors.New("not a regular file")
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	if a.Offset < 1 {
-		a.Offset = 1
-	}
-	if a.Limit < 1 {
-		a.Limit = 2000
-	}
-	var out strings.Builder
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for n := 1; sc.Scan(); n++ {
-		if n < a.Offset {
-			continue
-		}
-		if n >= a.Offset+a.Limit || out.Len() > maxOutput {
-			fmt.Fprintf(&out, "... (truncated, continue with offset %d)\n", n)
-			break
-		}
-		fmt.Fprintf(&out, "%d\t%s\n", n, sc.Text())
-	}
-	return out.String(), sc.Err()
-}
-
-func change(env Env, mode, name string, a args) (string, error) {
-	p, err := env.target(a.FilePath)
-	if err != nil {
-		return "", err
-	}
-	root, err := resolve("/", env.Workspace)
-	if err != nil {
-		return "", err
-	}
-	switch {
-	case mode == ReadOnly:
-		return "", errors.New("denied: the session is read-only; retry with sandbox_permissions workspace-write")
-	case mode == WorkspaceWrite && !within(root, p):
-		return "", errors.New("denied: path is outside the workspace; retry with sandbox_permissions danger-full-access")
-	}
-	content := a.Content
-	if name == "edit" {
-		old, err := os.ReadFile(p)
-		if err != nil {
-			return "", err
-		}
-		n := strings.Count(string(old), a.OldString)
-		switch {
-		case a.OldString == "":
-			return "", errors.New("old_string must not be empty")
-		case n == 0:
-			return "", errors.New("old_string was not found")
-		case n > 1 && !a.ReplaceAll:
-			return "", fmt.Errorf("old_string appears %d times; add context or set replace_all", n)
-		}
-		content = strings.ReplaceAll(string(old), a.OldString, a.NewString)
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("Wrote %d bytes to %s", len(content), p), nil
-}
-
-// sandbox returns a bubblewrap prefix for mode, or nil when unavailable.
-func sandbox(env Env, mode string) []string {
-	bw, err := exec.LookPath("bwrap")
-	if err != nil {
-		return nil
-	}
-	cmd := []string{bw, "--die-with-parent", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"}
-	if mode == WorkspaceWrite {
-		cmd = append(cmd, "--bind", env.Workspace, env.Workspace)
-	}
-	if env.Private != "" {
-		cmd = append(cmd, "--tmpfs", env.Private)
-	}
-	// Containers often forbid namespaces; fall back to approval in that case.
-	probe := exec.Command(cmd[0], append(cmd[1:len(cmd):len(cmd)], "true")...)
-	if probe.Run() != nil {
-		return nil
-	}
-	return cmd
-}
-
-type capped struct {
-	bytes.Buffer
-	dropped int
-}
-
-func (c *capped) Write(p []byte) (int, error) {
-	n := len(p)
-	if room := maxOutput - c.Len(); n > room {
-		c.dropped += n - room
-		p = p[:room]
-	}
-	c.Buffer.Write(p)
-	return n, nil
-}
-
-func bash(ctx context.Context, env Env, mode string, a args) (string, error) {
-	if a.Command == "" {
-		return "", errors.New("command is required")
-	}
-	dir, err := env.target(a.Workdir)
-	if err != nil {
-		return "", err
-	}
-	argv := []string{"bash", "-c", a.Command}
-	if mode != FullAccess {
-		if box := sandbox(env, mode); box != nil {
-			argv = append(box, append([]string{"--chdir", dir}, argv...)...)
-		} else if err := ask(ctx, env, "no OS sandbox is available, so this command would run unrestricted", a.Command); err != nil {
-			// Without a sandbox nothing else can enforce the mode.
-			return "", err
-		}
-	}
-	timeout := time.Duration(a.TimeoutMs) * time.Millisecond
-	if timeout <= 0 {
-		timeout = 2 * time.Minute
-	}
-	ctx, cancel := context.WithTimeout(ctx, min(timeout, 10*time.Minute))
-	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = dir
-	for _, kv := range os.Environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		if !strings.Contains(name, "API_KEY") && !strings.Contains(name, "TOKEN") && !strings.Contains(name, "SECRET") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
-	killTree(cmd)
-	cmd.WaitDelay = 2 * time.Second
-	var out capped
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err = cmd.Run()
-	text := out.String()
-	if out.dropped > 0 {
-		text += fmt.Sprintf("\n... (%d bytes dropped)", out.dropped)
-	}
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return text, errors.New("command timed out")
-	case ctx.Err() != nil:
-		return text, ctx.Err()
-	case err != nil:
-		return text, err
-	}
-	return text, nil
-}
-
-// globRegexp turns a glob with ** into an anchored regular expression.
-func globRegexp(g string) (*regexp.Regexp, error) {
-	var b strings.Builder
-	b.WriteString("^")
-	for i := 0; i < len(g); i++ {
-		switch c := g[i]; c {
-		case '*':
-			if i+1 < len(g) && g[i+1] == '*' {
-				i++
-				if i+1 < len(g) && g[i+1] == '/' {
-					i++
-					b.WriteString("(?:.*/)?")
-				} else {
-					b.WriteString(".*")
-				}
-			} else {
-				b.WriteString("[^/]*")
-			}
-		case '?':
-			b.WriteString("[^/]")
-		case '{':
-			b.WriteString("(?:")
-		case '}':
-			b.WriteString(")")
-		case ',':
-			b.WriteString("|")
-		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
-		}
-	}
-	b.WriteString("$")
-	return regexp.Compile(b.String())
-}
-
-func search(ctx context.Context, env Env, name string, a args) (string, error) {
-	root, err := env.target(a.Path)
-	if err != nil {
-		return "", err
-	}
-	filter := a.Include
-	if name == "glob" {
-		filter = a.Pattern
-	}
-	var match *regexp.Regexp
-	if filter != "" {
-		if match, err = globRegexp(filter); err != nil {
-			return "", err
-		}
-	}
-	var re *regexp.Regexp
-	if name == "grep" {
-		if re, err = regexp.Compile(a.Pattern); err != nil {
-			return "", err
-		}
-	}
-	var out strings.Builder
-	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			private := env.Private != "" && p == filepath.Clean(env.Private)
-			if p != root && (d.Name() == ".git" || d.Name() == "node_modules" || private) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() { // symlinks could leave the tree
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		rel = filepath.ToSlash(rel)
-		if match != nil {
-			subject := rel
-			if !strings.Contains(filter, "/") {
-				subject = path.Base(rel)
-			}
-			if !match.MatchString(subject) {
-				return nil
-			}
-		}
-		if name == "glob" {
-			out.WriteString(p + "\n")
-		} else {
-			info, err := d.Info()
-			if err != nil || info.Size() > 4<<20 {
-				return nil
-			}
-			data, err := os.ReadFile(p)
-			if err != nil || bytes.IndexByte(data, 0) >= 0 {
-				return nil
-			}
-			for i, line := range strings.Split(string(data), "\n") {
-				if re.MatchString(line) {
-					fmt.Fprintf(&out, "%s:%d:%.300s\n", p, i+1, line)
-					if out.Len() > maxOutput {
-						break
-					}
-				}
-			}
-		}
-		if out.Len() > maxOutput {
-			out.WriteString("... (truncated)\n")
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	if out.Len() == 0 {
-		return "No matches found", nil
-	}
-	return out.String(), nil
 }
