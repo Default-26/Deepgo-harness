@@ -8,7 +8,7 @@ The DeepSeek Harness web UI, with the back end rewritten in Go.</p>
 <p align="center">
 <a href="https://github.com/Default-26/Deepgo-harness/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Default-26/Deepgo-harness"></a>
 <img alt="Go" src="https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white">
-<img alt="Third-party Go modules: 0" src="https://img.shields.io/badge/third--party_modules-0-success">
+<img alt="Windows, Linux, macOS" src="https://img.shields.io/badge/platform-Windows_%7C_Linux_%7C_macOS-lightgrey">
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
@@ -17,8 +17,8 @@ The DeepSeek Harness web UI, with the back end rewritten in Go.</p>
 ## Why DeepGo
 
 - **Starts in milliseconds.** No runtime to boot.
-- **Small.** One ~40 MB binary, web UI included.
-- **Easy to install.** No Node.js, no `npm install`, no dependency tree.
+- **Small.** One ~20 MB binary, web UI included.
+- **Easy to install.** No Node.js, no `npm install`.
 - **Familiar.** The same interface as DeepSeek Harness.
 - **Readable.** About 3,800 lines of Go.
 
@@ -28,7 +28,7 @@ The DeepSeek Harness web UI, with the back end rewritten in Go.</p>
 |---|---:|---:|
 | Time to first page response | **~20 ms** | ~2,300 ms |
 | Memory, idle with the UI open (PSS) | **~57 MB** | ~216 MB |
-| Installed size | **~40 MB** | ~850 MB, plus Node.js |
+| Installed size | **~20 MB** | ~850 MB, plus Node.js |
 
 Medians of 9 runs after one warm-up run, on Linux x86_64 (2 vCPU Xeon 2.1 GHz,
 8 GB RAM), with Node.js 24.24.0 for the original. Memory covers the server's
@@ -57,7 +57,20 @@ cd Deepgo-harness
 go build -o deepgo .
 ```
 
+On Windows, build the windowed app like this:
+
+```powershell
+go build -ldflags="-H=windowsgui -X main.guiBuild=1" -o deepgo.exe .
+```
+
 ## Run
+
+**Windows:** double-click `deepgo.exe`. It opens its own borderless window
+(WebView2, built into Windows 11 and recent Windows 10). Closing the window quits.
+Without WebView2, or with `-browser`, the web browser is used. Errors are logged
+to `~/.deepgo/deepgo.log`. The `bash` tool needs Git for Windows.
+
+**Linux and macOS**, or from a terminal:
 
 ```sh
 cd /path/to/your/project
@@ -67,7 +80,7 @@ export DEEPSEEK_API_KEY=sk-...    # or enter it in Settings → Models
 
 The browser opens on a tokenised `127.0.0.1` URL. Flags: `-port`, `-data`
 (default `~/.deepgo`), `-workspace`, `-model`, `-max-steps`, `-context-window`,
-`-no-open`.
+`-browser`, `-no-open`.
 `DEEPSEEK_BASE_URL` points at another Messages-compatible endpoint.
 
 ## What works

@@ -35,7 +35,8 @@ jobs:
             os=${target%/*}; arch=${target#*/}; ext=; [ "$os" = windows ] && ext=.exe
             dir=deepgo_${TAG}_${os}_${arch}
             mkdir "$dir"
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "$dir/deepgo$ext" .
+            flags="-s -w"; [ "$os" = windows ] && flags="$flags -H=windowsgui -X main.guiBuild=1"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="$flags" -o "$dir/deepgo$ext" .
             cp README.md LICENSE NOTICE.md THIRD_PARTY_NOTICES.md "$dir/"
             if [ "$os" = windows ]; then zip -qr "dist/$dir.zip" "$dir"; else tar -czf "dist/$dir.tar.gz" "$dir"; fi
           done

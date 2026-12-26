@@ -37,13 +37,15 @@ func main() {
 	model := flag.String("model", "deepseek-flash", "default model")
 	steps := flag.Int("max-steps", 100, "model calls allowed in one turn")
 	window := flag.Int("context-window", 1<<20, "model context size in tokens; long chats are summarised at 80%")
-	noOpen := flag.Bool("no-open", false, "do not open a browser")
+	noOpen := flag.Bool("no-open", false, "serve only: open no window or browser")
+	inBrowser := flag.Bool("browser", false, "use the web browser instead of the app window")
 	flag.Parse()
 
 	abs, err := filepath.Abs(*dir)
 	if err != nil {
 		log.Fatal(err)
 	}
+	setupOutput(abs)
 	a, err := app.New(app.Config{Dir: abs, UserHome: home, DefaultModel: *model, MaxSteps: *steps, ContextWindow: *window,
 		APIKey: os.Getenv("DEEPSEEK_API_KEY"), BaseURL: envOr("DEEPSEEK_BASE_URL", llm.DefaultBaseURL)})
 	if err != nil {
@@ -69,14 +71,12 @@ func main() {
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
+		alert("Cannot start on " + addr + ". DeepGo may already be running.\n\n" + err.Error())
 		log.Fatal(err)
 	}
 	addr = ln.Addr().String()
 	url := "http://" + addr + "/?token=" + token
 	fmt.Println("deepgo is listening on", url)
-	if !*noOpen {
-		openBrowser(url)
-	}
 	srv := &http.Server{Handler: &server.Server{App: a, Token: token, Addr: addr}, ReadHeaderTimeout: 10 * time.Second}
 	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -84,7 +84,21 @@ func main() {
 		<-stop.Done()
 		srv.Close()
 	}()
-	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+
+	// The window lives on the main thread; closing it ends the program.
+	switch {
+	case *noOpen:
+		err = <-served
+	case *inBrowser || !runWindow(url, abs):
+		openBrowser(url)
+		err = <-served
+	default:
+		srv.Close()
+		err = <-served
+	}
+	if !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)
 	}
 	a.Close() // background jobs run in their own process groups

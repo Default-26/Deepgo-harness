@@ -88,7 +88,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p == "" {
 			p = "index.html"
 		}
-		s.file(w, p)
+		s.file(w, r, p)
 	}
 }
 
@@ -107,8 +107,16 @@ func contentType(p string) string {
 	return mime.TypeByExtension(path.Ext(p))
 }
 
-func (s *Server) file(w http.ResponseWriter, p string) {
-	data, err := fs.ReadFile(web.Files, p)
+func (s *Server) file(w http.ResponseWriter, r *http.Request, p string) {
+	data, compressed, err := web.Read(p)
+	if err == nil && compressed {
+		w.Header().Set("Vary", "Accept-Encoding")
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.Header().Set("Content-Encoding", "gzip")
+		} else {
+			data, err = web.Plain(p)
+		}
+	}
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -121,7 +129,7 @@ func (s *Server) file(w http.ResponseWriter, p string) {
 // plugins serves single files and the combined "plugins/??a,b&rev=" form.
 func (s *Server) plugins(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/plugins/" {
-		s.file(w, strings.TrimPrefix(path.Clean(r.URL.Path), "/"))
+		s.file(w, r, strings.TrimPrefix(path.Clean(r.URL.Path), "/"))
 		return
 	}
 	list, ok := strings.CutPrefix(r.URL.RawQuery, "?")
@@ -133,7 +141,7 @@ func (s *Server) plugins(w http.ResponseWriter, r *http.Request) {
 	var out bytes.Buffer
 	for _, name := range strings.Split(list, ",") {
 		name = strings.ReplaceAll(name, "%40", "@")
-		data, err := fs.ReadFile(web.Files, "plugins/"+name)
+		data, err := web.Plain("plugins/" + name)
 		if err != nil {
 			http.Error(w, "not found: "+name, http.StatusNotFound)
 			return

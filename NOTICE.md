@@ -6,7 +6,7 @@ DeepGo is an independent reimplementation, in Go, of the back end of
 
 - `web/` is the web UI of `@deepseek-ai/dsh@0.4.0-alpha.1`, copied by
   `tools/snapshot` (source map comments removed) and then renamed and
-  re-logoed by `tools/brand`. Its bundled third-party
+  re-logoed by `tools/brand (then tools/compress)`. Its bundled third-party
   libraries are listed in `THIRD_PARTY_NOTICES.md`.
 - `internal/server/fixtures/` holds static replies recorded from the same
   release (settings schema, model catalog, provider lists).
