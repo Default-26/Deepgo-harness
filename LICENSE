@@ -1,6 +1,7 @@
 MIT License
 
-Copyright (c) 2026 DeepSeek
+Copyright (c) 2026 DeepSeek (web UI in web/ and server/fixtures, tool conventions)
+Copyright (c) 2026 DeepGo contributors (Go code)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
