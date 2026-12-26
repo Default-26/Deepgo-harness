@@ -1,19 +1,65 @@
-<p align="center"><img src="brand/logo.png" width="320" alt="DeepGo logo"></p>
+<p align="center"><img src="brand/logo.png" width="300" alt="DeepGo logo"></p>
 
-# DeepGo
+<h1 align="center">DeepGo</h1>
 
-DeepGo is a fork of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with the back end rewritten in Go. The original TypeScript source is in this repository's history. Not affiliated with or endorsed by DeepSeek.
+<p align="center"><b>A coding agent in one binary.</b><br>
+The DeepSeek Harness web UI, with the back end rewritten in Go.</p>
 
+<p align="center">
+<a href="https://github.com/Default-26/Deepgo-harness/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Default-26/Deepgo-harness"></a>
+<img alt="Go" src="https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white">
+<img alt="Third-party Go modules: 0" src="https://img.shields.io/badge/third--party_modules-0-success">
+<a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
 
-The DeepSeek Harness web UI on a small Go back end: one binary, no Node.js, no
-third-party Go modules.
+<p align="center"><img src="brand/screenshot.png" width="800" alt="DeepGo web UI"></p>
 
-> Early version (v0.1). Not affiliated with DeepSeek. See [NOTICE.md](NOTICE.md).
+## Why DeepGo
+
+- **Starts in milliseconds.** No runtime to boot.
+- **Small.** One ~40 MB binary, web UI included.
+- **Easy to install.** No Node.js, no `npm install`, no dependency tree.
+- **Familiar.** The same interface as DeepSeek Harness.
+- **Readable.** About 3,000 lines of Go.
+
+## Benchmarks
+
+| | DeepGo | DeepSeek Harness 0.4.0-alpha.1 |
+|---|---:|---:|
+| Time to first page response | **~22 ms** | ~2,100 ms |
+| Memory, idle with the UI open (PSS) | **~55 MB** | ~218 MB |
+| Installed size | **~40 MB** | ~850 MB, plus Node.js |
+
+Medians of 9 runs after one warm-up run, on Linux x86_64 (2 vCPU Xeon 2.1 GHz,
+8 GB RAM), with Node.js 24.24.0 for the original. Memory covers the server's
+process tree, not the browser. Size is the binary against `node_modules` after
+installing `@deepseek-ai/dsh` from npm.
+
+**Read this before comparing:** DeepSeek Harness does far more than DeepGo (see
+[What does not work yet](#what-does-not-work-yet)), and part of the gap comes
+from that. These numbers say nothing about model quality or speed of answers,
+which depend on the API.
+
+Run it yourself (Linux, needs Python with Playwright and Chrome):
+
+```sh
+python3 bench/bench.py ./deepgo /path/to/dsh
+```
+
+## Install
+
+Download a binary from [Releases](https://github.com/Default-26/Deepgo-harness/releases),
+or build it with Go 1.27+:
+
+```sh
+git clone --depth 1 https://github.com/Default-26/Deepgo-harness
+cd Deepgo-harness
+go build -o deepgo .
+```
 
 ## Run
 
 ```sh
-go build -o deepgo .
 cd /path/to/your/project
 export DEEPSEEK_API_KEY=sk-...    # or enter it in Settings → Models
 /path/to/deepgo
@@ -64,3 +110,15 @@ go run ./tools/brand      # then re-apply the DeepGo name and logo
 
 Tests use a fake model endpoint. This version has not been run against the real
 DeepSeek API.
+
+## Contributing
+
+Issues and pull requests are welcome, especially for the items in
+[What does not work yet](#what-does-not-work-yet).
+
+## Credits
+
+Fork of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (MIT);
+the original TypeScript source is in this repository's history. The gopher in the
+logo is adapted from the Go gopher by Renee French (CC BY 4.0). Built with help
+from Claude. Not affiliated with or endorsed by DeepSeek. See [NOTICE.md](NOTICE.md).
