@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -122,5 +123,47 @@ func TestGoalPlanForkExport(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(a.cfg.Dir, "sessions", copied.ID+".jsonl"))
 	if lines := strings.Count(string(data), "\n"); lines != n+2 {
 		t.Fatal("file has", lines, "lines for", n, "events")
+	}
+}
+
+func TestSchedule(t *testing.T) {
+	a, err := New(Config{Dir: t.TempDir(), UserHome: t.TempDir(), MaxSteps: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	api, seen := scripted(t, nil)
+	if err := a.SaveProvider(Provider{Format: llm.OpenAI, BaseURL: api.URL, Models: []string{"m"}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.create(params{Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.sessions[out.(M)["sessionId"].(string)]
+	no := func(context.Context, string, string) (bool, error) { return false, nil }
+	if _, err := a.scheduleTool(context.Background(), s, "schedule_create", `{"prompt":"check","in_minutes":1}`, no); err == nil {
+		t.Fatal("scheduled without approval")
+	}
+	for _, args := range []string{`{"prompt":"once","in_minutes":1}`, `{"prompt":"often","in_minutes":1,"every_minutes":5}`} {
+		if _, err := a.scheduleTool(context.Background(), s, "schedule_create", args, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.mu.Lock()
+	a.runDue(now() + 120_000)
+	left := len(a.saved.Schedules)
+	a.mu.Unlock()
+	for range 500 {
+		a.mu.Lock()
+		idle := !s.running
+		a.mu.Unlock()
+		if idle {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if left != 1 || len(*seen) == 0 || !strings.Contains((*seen)[0], "Scheduled task: once") {
+		t.Fatal(left, *seen)
 	}
 }

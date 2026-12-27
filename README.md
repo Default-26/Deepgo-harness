@@ -105,20 +105,26 @@ The models then appear in the model picker.
   address you enter, so only add services you trust.
 - This has been tested with a mock server, not with the listed services.
 
-## MCP, skills and subagents
+## Agent features
 
-**MCP:** press **APIs & MCP** and paste the usual `mcpServers` JSON (`command`
-and `args`, or `url` and `headers`). The server's tools are offered to the model.
-Each call asks for approval unless the session has Full Access. Servers are
-programs running with your rights, so add only ones you trust. The
-configuration, secrets included, is in `~/.deepgo/mcp.json`.
+| Feature | How |
+|---|---|
+| MCP servers (stdio and HTTP) | **APIs & MCP** button, paste the usual `mcpServers` JSON |
+| Skills | `SKILL.md` folders in `.agents/skills`, `.claude/skills` or `.dsh/skills` (project), `~/.agents/skills`, `~/.claude/skills` |
+| Subagents, also in the background | the model starts them |
+| Questions to you | the model asks with a card in the chat |
+| Images and text files | paste or attach them; the model can also open image files |
+| Web search | choose Tavily, Brave or SearXNG in the panel |
+| Interactive shells | background commands the model can type into |
+| `/plan` | read-only until you approve the plan |
+| `/goal <text>` | keeps working until done (at most 20 rounds); `/goal off` |
+| Scheduled prompts | ask the agent; they run only while DeepGo is open |
+| `/compact`, `/save` | summarise; write the conversation to a Markdown file |
+| Fork | the branch button under a reply |
 
-**Skills:** folders with a `SKILL.md` in `.agents/skills`, `.claude/skills` or
-`.dsh/skills` in the project, or `~/.agents/skills` and `~/.claude/skills`.
-
-**Subagents:** the model can hand a task to a helper with a fresh context.
-
-**`/compact`** summarises the conversation on demand.
+MCP servers are programs running with your rights, so add only ones you trust.
+Their calls ask for approval unless the session has Full Access. Settings,
+secrets included, are stored unencrypted in `~/.deepgo`.
 
 See [docs/roadmap.md](docs/roadmap.md) for what is still missing.
 
@@ -149,9 +155,8 @@ Neighbouring `read`, `glob` and `grep` calls run in parallel.
 ## What does not work yet
 
 The UI is the full original one, so it shows controls that DeepGo does not back:
-plugins, automation tasks, the subagent panel, web search, terminal panel,
-attachments and images, session fork, export, feedback, remote connection, and
-changing settings other than the API key. Using them does
+plugins, the Automation tasks page, the subagent panel, terminal panel,
+feedback, remote connection, and the settings pages. Using them does
 nothing or returns "not supported by DeepGo yet".
 
 ## Safety

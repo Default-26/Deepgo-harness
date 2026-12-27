@@ -71,6 +71,7 @@ func (a *App) systemPrompt(s *session) string {
 func (a *App) toolset(s *session) []llm.Tool {
 	list := append(tools.Definitions(), subagentTool, agentOutputTool, agentStopTool, askTool, searchSessionsTool)
 	list = append(list, goalTools...)
+	list = append(list, scheduleTools...)
 	if _, planning := a.saved.Plans[s.ID]; planning {
 		list = append(list, exitPlanTool)
 	}
@@ -338,6 +339,8 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 					outs[i], errs[i] = a.runSubagent(ctx, helpers[i], call.Arguments)
 				case call.Name == agentOutputTool.Name || call.Name == agentStopTool.Name:
 					outs[i], errs[i] = a.agentControl(ctx, s, call.Name, call.Arguments)
+				case isScheduleTool(call.Name):
+					outs[i], errs[i] = a.scheduleTool(ctx, s, call.Name, call.Arguments, approvals[i])
 				case call.Name == exitPlanTool.Name:
 					outs[i], errs[i] = a.exitPlan(ctx, s, call.Arguments)
 				case call.Name == "list_mcp_resources" || call.Name == "read_mcp_resource":

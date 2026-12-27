@@ -80,6 +80,7 @@ type saved struct {
 	Selection  map[string]Selection `json:"selection"`
 	Goals      map[string]*Goal     `json:"goals,omitempty"`
 	Plans      map[string]string    `json:"plans,omitempty"` // mode to restore
+	Schedules  []*Schedule          `json:"schedules,omitempty"`
 }
 
 // Selection is the model a session uses next.
@@ -118,6 +119,7 @@ type App struct {
 	providers []Provider
 	search    Search
 	closed    bool
+	stop      chan struct{}
 	receipts  map[string]M // uploads not yet named by a message
 	questions map[string]*question
 	mcpConfig mcpConfig
@@ -177,6 +179,8 @@ func New(cfg Config) (*App, error) {
 	a.mu.Lock()
 	a.connectMCP()
 	a.mu.Unlock()
+	a.stop = make(chan struct{})
+	go a.scheduler(a.stop)
 	return a, nil
 }
 
@@ -533,6 +537,9 @@ func (a *App) Close() {
 		if st.client != nil {
 			st.client.Close()
 		}
+	}
+	if !a.closed && a.stop != nil {
+		close(a.stop)
 	}
 	a.mcp, a.closed = nil, true
 	for _, s := range all {
