@@ -86,7 +86,7 @@ The browser opens on a tokenised `127.0.0.1` URL. Flags: `-port`, `-data`
 
 ## Use any API
 
-Press **APIs**, then pick a preset (OpenAI, Anthropic, OpenRouter, Google Gemini,
+Press **APIs & MCP**, then pick a preset (OpenAI, Anthropic, OpenRouter, Google Gemini,
 Groq, Mistral, xAI, Ollama, LM Studio) or **Custom**. Enter the base URL and key,
 press the button that fetches the model list (or type the model names), and save.
 The models then appear in the model picker.
@@ -104,6 +104,23 @@ The models then appear in the model picker.
   and macOS). Your conversation and the files the agent reads are sent to the
   address you enter, so only add services you trust.
 - This has been tested with a mock server, not with the listed services.
+
+## MCP, skills and subagents
+
+**MCP:** press **APIs & MCP** and paste the usual `mcpServers` JSON (`command`
+and `args`, or `url` and `headers`). The server's tools are offered to the model.
+Each call asks for approval unless the session has Full Access. Servers are
+programs running with your rights, so add only ones you trust. The
+configuration, secrets included, is in `~/.deepgo/mcp.json`.
+
+**Skills:** folders with a `SKILL.md` in `.agents/skills`, `.claude/skills` or
+`.dsh/skills` in the project, or `~/.agents/skills` and `~/.claude/skills`.
+
+**Subagents:** the model can hand a task to a helper with a fresh context.
+
+**`/compact`** summarises the conversation on demand.
+
+See [docs/roadmap.md](docs/roadmap.md) for what is still missing.
 
 ## What works
 
@@ -132,9 +149,9 @@ Neighbouring `read`, `glob` and `grep` calls run in parallel.
 ## What does not work yet
 
 The UI is the full original one, so it shows controls that DeepGo does not back:
-plugins, automation tasks, subagents, skills, web search, MCP, terminal panel,
-attachments and images, manual compaction, session fork, export, feedback,
-remote connection, and changing settings other than the API key. Using them does
+plugins, automation tasks, the subagent panel, web search, terminal panel,
+attachments and images, session fork, export, feedback, remote connection, and
+changing settings other than the API key. Using them does
 nothing or returns "not supported by DeepGo yet".
 
 ## Safety

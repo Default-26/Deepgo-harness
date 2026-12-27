@@ -1,0 +1,103 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"deepgo/internal/llm"
+	"deepgo/internal/tools"
+)
+
+const subagentSteps = 40
+
+var subagentTool = llm.Tool{Name: "subagent", Description: "Give a self-contained task to a helper agent with its own fresh context; only its final report comes back. " +
+	"Use it for broad searches or independent parts of a large job. Several calls in one reply run at the same time.",
+	Parameters: map[string]any{"type": "object", "required": []string{"description", "prompt"}, "properties": map[string]any{
+		"description": map[string]any{"type": "string", "description": "The task in 3-6 words."},
+		"prompt":      map[string]any{"type": "string", "description": "Everything the helper needs to know; it sees none of this conversation."},
+	}}}
+
+// helper is what one subagent needs, gathered while mu is held.
+type helper struct {
+	request llm.Request
+	client  *llm.Client
+	env     tools.Env
+	cwd     string
+	approve func(context.Context, string, string) (bool, error) // nil with full access
+}
+
+func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, error) {
+	var in struct {
+		Prompt string `json:"prompt"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil || strings.TrimSpace(in.Prompt) == "" {
+		return "", errors.New("a prompt is required")
+	}
+	req := h.request
+	req.System += "\n\nYou are a helper agent. Do the task, then reply with a complete report. You cannot ask questions."
+	req.Messages = []llm.Message{{Role: "user", Blocks: []llm.Block{{Type: "text", Text: in.Prompt}}}}
+	var files tools.Files
+	h.env.Files = &files
+	var last string
+	for range subagentSteps {
+		res, err := h.client.Stream(ctx, req, func(map[string]any) {})
+		if err != nil {
+			return "", err
+		}
+		req.Messages = append(req.Messages, llm.Message{Role: "assistant", Blocks: res.Blocks})
+		last = ""
+		var calls []llm.Block
+		for _, b := range res.Blocks {
+			switch b.Type {
+			case "text":
+				last += b.Text
+			case "tool-call":
+				calls = append(calls, b)
+			}
+		}
+		if len(calls) == 0 {
+			if last == "" {
+				return "", errors.New("the helper returned no report")
+			}
+			return last, nil
+		}
+		for len(calls) > 0 {
+			n := 1
+			for tools.Parallel(calls[0].Name) && n < len(calls) && n < maxParallel && tools.Parallel(calls[n].Name) {
+				n++
+			}
+			results := make([]llm.Message, n)
+			var wg sync.WaitGroup
+			for i, call := range calls[:n] {
+				wg.Go(func() {
+					out, err := "", ctx.Err()
+					switch {
+					case err != nil:
+					case call.Name == skillTool.Name:
+						out, err = a.loadSkill(h.cwd, call.Arguments)
+					case strings.HasPrefix(call.Name, "mcp__"):
+						out, err = a.callMCP(ctx, call.Name, call.Arguments, h.approve)
+					default:
+						out, err = tools.Run(ctx, h.env, call.Name, call.Arguments)
+					}
+					if err != nil {
+						out = strings.TrimPrefix(out+"\nError: "+err.Error(), "\n")
+					}
+					results[i] = llm.Message{Role: "tool", ToolCallID: call.ID, IsError: err != nil,
+						Blocks: []llm.Block{{Type: "text", Text: out}}}
+				})
+			}
+			wg.Wait()
+			req.Messages = append(req.Messages, results...)
+			calls = calls[n:]
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+	}
+	return "", fmt.Errorf("the helper stopped after %d steps without finishing. Last words: %s", subagentSteps, clip(last, 2000))
+}

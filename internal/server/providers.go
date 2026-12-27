@@ -50,6 +50,7 @@ func (s *Server) local(w http.ResponseWriter, r *http.Request) bool {
 	var in struct {
 		Action   string       `json:"action"`
 		Provider app.Provider `json:"provider"`
+		Config   string       `json:"config"`
 	}
 	out := map[string]any{}
 	err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in)
@@ -63,6 +64,10 @@ func (s *Server) local(w http.ResponseWriter, r *http.Request) bool {
 			s.App.DeleteProvider(in.Provider.ID)
 		case "models":
 			out["models"], err = s.App.FetchModels(r.Context(), in.Provider)
+		case "mcp":
+			out["config"], out["servers"] = s.App.MCP()
+		case "mcp-save":
+			err = s.App.SaveMCP(in.Config)
 		default:
 			http.Error(w, "unknown action", http.StatusBadRequest)
 			return true

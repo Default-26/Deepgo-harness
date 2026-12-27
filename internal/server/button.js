@@ -20,7 +20,7 @@
   };
   const button = document.createElement('button');
   button.id = 'deepgo-apis';
-  button.textContent = 'APIs';
+  button.textContent = 'APIs & MCP';
   button.title = 'Add or change model APIs';
   button.onclick = open;
   const bar = document.getElementById('deepgo-titlebar');

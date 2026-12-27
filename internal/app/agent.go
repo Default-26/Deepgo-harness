@@ -52,7 +52,22 @@ func (a *App) systemPrompt(s *session) string {
 			p += "\n\nProject notes from " + name + ":\n" + string(notes)
 		}
 	}
+	if list := a.skills(s.Cwd); len(list) > 0 {
+		p += "\n\nSkills (load one with the skill tool before a task it covers):"
+		for _, k := range list {
+			p += "\n- " + k.name + ": " + clip(k.description, 300)
+		}
+	}
 	return p
+}
+
+// toolset is every tool offered in a session. Callers hold mu.
+func (a *App) toolset(s *session) []llm.Tool {
+	list := append(tools.Definitions(), subagentTool)
+	if len(a.skills(s.Cwd)) > 0 {
+		list = append(list, skillTool)
+	}
+	return append(list, a.mcpTools()...)
 }
 
 // history rebuilds the model conversation from the log.
@@ -187,7 +202,7 @@ func (a *App) step(ctx context.Context, s *session, turn, step int) (done bool, 
 	if err != nil {
 		return false, err
 	}
-	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: history(s), Tools: tools.Definitions(), Effort: effort, MaxTokens: ep.maxTokens()}
+	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: history(s), Tools: a.toolset(s), Effort: effort, MaxTokens: ep.maxTokens()}
 	a.logHeader(s, M{"config": M{"provider": sel.Provider, "model": sel.Model, "reasoningEffort": effort, "maxTokens": req.MaxTokens}, "tools": req.Tools})
 	a.append(s, "request/context", M{"provider": sel.Provider, "model": sel.Model, "contextWindow": ep.window, "systemPromptUpdate": "in-history"})
 
@@ -247,7 +262,7 @@ func (a *App) step(ctx context.Context, s *session, turn, step int) (done bool, 
 	for len(calls) > 0 {
 		// Neighbouring read-only calls run together; anything else runs alone.
 		n := 1
-		for tools.Parallel(calls[0].Name) && n < len(calls) && n < maxParallel && tools.Parallel(calls[n].Name) {
+		for parallel(calls[0].Name) && n < len(calls) && n < maxParallel && parallel(calls[n].Name) {
 			n++
 		}
 		a.runTools(ctx, s, turn, step, calls[:n])
@@ -255,6 +270,8 @@ func (a *App) step(ctx context.Context, s *session, turn, step int) (done bool, 
 	}
 	return done, nil
 }
+
+func parallel(name string) bool { return tools.Parallel(name) || name == subagentTool.Name }
 
 // runTools runs a batch at once and records the results in call order.
 func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []llm.Block) {
@@ -267,15 +284,36 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 		outs[0], errs[0] = a.writeTodos(s, calls[0].Arguments)
 	} else {
 		envs := make([]tools.Env, len(calls))
+		helpers := make([]helper, len(calls))
+		approvals := make([]func(context.Context, string, string) (bool, error), len(calls))
 		for i, call := range calls {
 			envs[i] = tools.Env{Workspace: s.Cwd, Private: a.cfg.Dir, Mode: mode(s), Approve: a.approver(s, call),
 				Files: &s.files, Jobs: &s.jobs}
+			if mode(s) != tools.FullAccess {
+				approvals[i] = envs[i].Approve
+			}
+			if call.Name == subagentTool.Name {
+				helpers[i], errs[i] = a.helper(s, envs[i], approvals[i])
+			}
 		}
+		cwd := s.Cwd
 		a.mu.Unlock()
 		var wg sync.WaitGroup
 		for i, call := range calls {
 			wg.Go(func() {
-				if errs[i] = ctx.Err(); errs[i] == nil {
+				if errs[i] != nil {
+					return
+				}
+				switch {
+				case ctx.Err() != nil:
+					errs[i] = ctx.Err()
+				case call.Name == subagentTool.Name:
+					outs[i], errs[i] = a.runSubagent(ctx, helpers[i], call.Arguments)
+				case call.Name == skillTool.Name:
+					outs[i], errs[i] = a.loadSkill(cwd, call.Arguments)
+				case strings.HasPrefix(call.Name, "mcp__"):
+					outs[i], errs[i] = a.callMCP(ctx, call.Name, call.Arguments, approvals[i])
+				default:
 					outs[i], errs[i] = tools.Run(ctx, envs[i], call.Name, call.Arguments)
 				}
 			})
@@ -293,6 +331,21 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 		}
 		a.appendResult(s, turn, step, call.ID, sources[i], out, errs[i] != nil)
 	}
+}
+
+func (a *App) helper(s *session, env tools.Env, approve func(context.Context, string, string) (bool, error)) (helper, error) {
+	sel := a.selection(s)
+	ep, err := a.endpoint(sel)
+	if err != nil {
+		return helper{}, err
+	}
+	effort := sel.Effort
+	if effort == "" {
+		effort = "high"
+	}
+	list := slices.DeleteFunc(a.toolset(s), func(t llm.Tool) bool { return t.Name == subagentTool.Name || t.Name == "todo_write" })
+	return helper{client: ep.client, env: env, cwd: s.Cwd, approve: approve,
+		request: llm.Request{Model: sel.Model, System: a.systemPrompt(s), Tools: list, Effort: effort, MaxTokens: ep.maxTokens()}}, nil
 }
 
 func (a *App) approver(s *session, call llm.Block) func(context.Context, string, string) (bool, error) {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -114,8 +115,9 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 	case "llm/listProviders":
 		return a.providerNames(), nil
 	case "commands/list":
-		return []M{{"definitionId": "deepgo/permission", "name": "permission", "description": "Set the permission preset",
-			"input": M{"hint": "read-only | workspace-write | danger-full-access"}}}, nil
+		return []M{{"definitionId": "deepgo/compact", "name": "compact", "description": "Summarize the conversation to free up context"},
+			{"definitionId": "deepgo/permission", "name": "permission", "description": "Set the permission preset",
+				"input": M{"hint": "read-only | workspace-write | danger-full-access"}}}, nil
 	case "commands/execute":
 		return a.command(in.AgentID, in.Line)
 	case "credentials/describe":
@@ -316,6 +318,9 @@ func (a *App) command(sessionID, line string) (any, error) {
 	}
 	name, rest, _ := strings.Cut(strings.TrimPrefix(line, "/"), " ")
 	preset := strings.TrimSpace(rest)
+	if name == "compact" && preset == "" {
+		return a.compactNow(s), nil
+	}
 	if name != "permission" || !tools.ValidMode(preset) {
 		return nil, nil // not a command; the UI reports it
 	}
@@ -326,6 +331,42 @@ func (a *App) command(sessionID, line string) (any, error) {
 	result := M{"kind": "success", "text": "preset " + preset}
 	a.append(s, "command/done", M{"commandId": id, "kind": "success", "text": result["text"]})
 	return M{"commandId": id, "result": result}, nil
+}
+
+// compactNow starts a manual compaction. Messages sent meanwhile wait for it.
+func (a *App) compactNow(s *session) M {
+	id := "cmd-" + UUID()[:8]
+	a.append(s, "command/run", M{"commandId": id, "name": "compact", "args": "", "source": M{"kind": "user"}})
+	done := func(kind, text string) M {
+		a.append(s, "command/done", M{"commandId": id, "kind": kind, "text": text})
+		return M{"commandId": id, "result": M{"kind": kind, "text": text}}
+	}
+	if s.running {
+		return done("error", "wait for the current turn to finish")
+	}
+	if len(surface(s)) < 2 {
+		return done("error", "there is nothing to compact yet")
+	}
+	turn := 0
+	for _, e := range s.events {
+		if e.Type == "turn/start" {
+			turn++
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.running, s.cancel = true, cancel
+	a.emit("api-session/status", s.ID, true)
+	go func() {
+		a.mu.Lock()
+		if a.compact(ctx, s, turn) {
+			done("success", "conversation compacted")
+		} else {
+			done("error", "compaction failed")
+		}
+		a.mu.Unlock()
+		a.run(ctx, s)
+	}()
+	return M{"commandId": id, "result": M{"kind": "success", "text": "compacting…"}}
 }
 
 func (a *App) addWorkspace(path string) (*workspace, bool, error) {

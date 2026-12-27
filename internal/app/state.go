@@ -112,6 +112,8 @@ type App struct {
 	subs      map[*Sub]bool
 	storedKey string
 	providers []Provider
+	mcpConfig mcpConfig
+	mcp       map[string]*mcpState
 }
 
 // Sub is one open stream. Send must not block.
@@ -137,7 +139,7 @@ func New(cfg Config) (*App, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.Dir, "sessions"), 0o700); err != nil {
 		return nil, err
 	}
-	for name, v := range map[string]any{"state.json": &a.saved, "credentials.json": &a.storedKey, "providers.json": &a.providers} {
+	for name, v := range map[string]any{"state.json": &a.saved, "credentials.json": &a.storedKey, "providers.json": &a.providers, "mcp.json": &a.mcpConfig} {
 		data, err := os.ReadFile(filepath.Join(cfg.Dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -164,6 +166,9 @@ func New(cfg Config) (*App, error) {
 			log.Printf("skipping session %s: %v", f, err)
 		}
 	}
+	a.mu.Lock()
+	a.connectMCP()
+	a.mu.Unlock()
 	return a, nil
 }
 
@@ -509,6 +514,12 @@ func (a *App) Close() {
 		}
 		all = append(all, s)
 	}
+	for _, st := range a.mcp {
+		if st.client != nil {
+			st.client.Close()
+		}
+	}
+	a.mcp = nil
 	a.mu.Unlock()
 	for _, s := range all {
 		s.jobs.Close()

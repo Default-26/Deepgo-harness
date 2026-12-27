@@ -80,5 +80,28 @@ $('preset').onchange = () => {
 $('fetch').onclick = () => run('models');
 $('new').onclick = () => { $('preset').value = 0; fill({}); };
 $('form').onsubmit = (e) => { e.preventDefault(); run('save'); };
+async function mcpRefresh(withConfig) {
+  const { config, servers } = await api({ action: 'mcp' });
+  if (withConfig) $('mcp').value = config;
+  $('mcpList').replaceChildren(...servers.map((s) => {
+    const li = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = `${s.name} · ${s.state}${s.state === 'connected' ? ` · ${s.tools} tool(s)` : ''}${s.error ? ` · ${s.error}` : ''}`;
+    label.title = s.error || '';
+    li.append(label);
+    return li;
+  }));
+  if (servers.some((s) => s.state === 'connecting')) setTimeout(() => mcpRefresh(false), 1500);
+}
+$('mcpSave').onclick = async () => {
+  try {
+    await api({ action: 'mcp-save', config: $('mcp').value });
+    $('mcpStatus').textContent = 'Saved.';
+    mcpRefresh(true);
+  } catch (e) {
+    $('mcpStatus').textContent = e.message;
+  }
+};
 fill({});
 refresh();
+mcpRefresh(true);

@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"deepgo/internal/llm"
-	"deepgo/internal/tools"
 )
 
 const (
@@ -70,7 +69,7 @@ func (a *App) compact(ctx context.Context, s *session, turn int) bool {
 	id := UUID()
 	start := a.append(s, "compaction/start", M{"compactionId": id, "turn": turn})
 	msgs := append(history(s), llm.Message{Role: "user", Blocks: []llm.Block{{Type: "text", Text: compactPrompt}}})
-	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: msgs, Tools: tools.Definitions(), Effort: "low", MaxTokens: min(16000, ep.maxTokens())}
+	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: msgs, Tools: a.toolset(s), Effort: "low", MaxTokens: min(16000, ep.maxTokens())}
 	client := ep.client
 
 	a.mu.Unlock()

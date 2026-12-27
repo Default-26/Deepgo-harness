@@ -2,6 +2,7 @@ DeepGo: the DeepSeek Harness web UI on a small Go back end.
 
 New since v0.1.0:
 
+- MCP servers (stdio and HTTP), skills, subagents and `/compact`
 - Use your own model API with the APIs button: OpenAI chat completions, OpenAI
   Responses or Anthropic Messages, with custom headers
 - Non-streaming services, models without tool support and Gemini tool calls
