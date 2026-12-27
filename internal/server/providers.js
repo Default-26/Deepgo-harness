@@ -21,6 +21,7 @@ async function api(body) {
 }
 const form = () => ({
   id: editing, name: $('name').value, format: $('format').value, baseURL: $('baseURL').value, apiKey: $('apiKey').value,
+  headers: $('headers').value.split('\n').map((h) => h.trim()).filter(Boolean),
   models: $('models').value.split('\n').map((m) => m.trim()).filter(Boolean),
   contextWindow: Number($('contextWindow').value) || 0,
 });
@@ -29,6 +30,7 @@ function fill(p) {
   for (const k of ['name', 'format', 'baseURL']) $(k).value = p[k] || (k === 'format' ? 'openai' : '');
   $('apiKey').value = '';
   $('apiKey').placeholder = p.hasKey ? 'saved (leave empty to keep)' : 'leave empty for local servers';
+  $('headers').value = (p.headers || []).join('\n');
   $('models').value = (p.models || []).join('\n');
   $('contextWindow').value = p.contextWindow || '';
   $('status').textContent = '';

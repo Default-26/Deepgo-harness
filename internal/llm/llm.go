@@ -5,6 +5,7 @@ package llm
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +33,9 @@ type Block struct {
 	Arguments string `json:"arguments,omitempty"`
 	// Signature is required to replay reasoning to the provider.
 	Signature string `json:"signature,omitempty"`
+	// Extra is provider data on a tool call that must be sent back unchanged
+	// (Gemini thought signatures).
+	Extra json.RawMessage `json:"extra,omitempty"`
 }
 
 // Message is one conversation turn. Role is user, assistant or tool.
@@ -77,6 +82,7 @@ type Result struct {
 const (
 	OpenAI    = "openai"
 	Anthropic = "anthropic"
+	Responses = "responses" // OpenAI Responses API
 )
 
 // Client talks to one endpoint.
@@ -84,6 +90,7 @@ type Client struct {
 	Format  string
 	BaseURL string
 	APIKey  string
+	Headers map[string]string // sent last, so they override the defaults
 	HTTP    *http.Client
 }
 
@@ -155,6 +162,9 @@ func ContextExceeded(err error) bool {
 		strings.Contains(body, "window") || strings.Contains(body, "maximum")) || strings.Contains(body, "prompt is too long")
 }
 
+var noTools = regexp.MustCompile(`(?i)(does not|doesn't|do not) support[^."]{0,20}(tools|tool use|tool calling|function)|` +
+	`(tools?|tool use|tool calling|function calling)[^."]{0,20}(is |are )?(not (currently )?supported|unsupported)`)
+
 // retryDelay is the first backoff step. Tests shorten it.
 var retryDelay = time.Second
 
@@ -171,10 +181,21 @@ func (c *Client) Stream(ctx context.Context, r Request, emit func(map[string]any
 	}
 	for try := 1; ; try++ {
 		once := c.once
-		if c.Format == OpenAI {
+		switch c.Format {
+		case OpenAI:
 			once = c.onceOpenAI
+		case Responses:
+			once = c.onceResponses
 		}
 		res, err := once(ctx, r, wrapped)
+		// Some models refuse any request that offers tools. Let them chat.
+		var refused *apiError
+		if err != nil && !shown && len(r.Tools) > 0 && errors.As(err, &refused) && refused.status < 500 &&
+			noTools.MatchString(refused.body) {
+			r.Tools = nil
+			r.System += "\n\nThis model cannot call tools. Answer in text only, and say so if asked to read, change or run something."
+			res, err = once(ctx, r, wrapped)
+		}
 		if err == nil || shown || try == attempts || ctx.Err() != nil {
 			return res, err
 		}
@@ -231,7 +252,7 @@ func (c *Client) once(ctx context.Context, r Request, emit func(map[string]any))
 	if u, err := url.Parse(c.BaseURL); err != nil || u.Hostname() != "api.anthropic.com" {
 		headers["Authorization"] = "Bearer " + c.APIKey
 	}
-	target := strings.TrimSuffix(strings.TrimRight(c.BaseURL, "/"), "/v1") + "/v1/messages"
+	target := c.target("/messages")
 	resp, err := c.post(ctx, target, headers, body)
 	var api *apiError
 	if errors.As(err, &api) && api.status == 400 && c.Format == Anthropic && strings.Contains(api.body, "max_tokens") && r.MaxTokens > 4096 {
@@ -242,7 +263,11 @@ func (c *Client) once(ctx context.Context, r Request, emit func(map[string]any))
 		return res, err
 	}
 	defer resp.Body.Close()
-	return parse(resp.Body, emit)
+	body2, err := asStream(resp, messageEvents)
+	if err != nil {
+		return res, err
+	}
+	return parse(body2, emit)
 }
 
 // post sends a JSON request and returns the response if it succeeded.
@@ -258,6 +283,9 @@ func (c *Client) post(ctx context.Context, target string, headers map[string]str
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	for k, v := range c.Headers {
 		req.Header.Set(k, v)
 	}
 	resp, err := c.client().Do(req)
@@ -281,33 +309,49 @@ func (c *Client) client() *http.Client {
 	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-// endpoint accepts a base URL with or without its version path.
-func endpoint(base string) string {
-	base = strings.TrimSuffix(strings.TrimRight(base, "/"), "/chat/completions")
-	if u, err := url.Parse(base); err == nil && u.Path == "" {
-		return base + "/v1"
+// target builds a request URL. The base may be given with or without its
+// version path or the final route, and may carry a query (?api-version=…).
+func (c *Client) target(route string) string {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return c.BaseURL + route
 	}
-	return base
+	path := strings.TrimRight(u.Path, "/")
+	for _, full := range []string{"/chat/completions", "/responses", "/messages"} {
+		path = strings.TrimSuffix(path, full)
+	}
+	switch {
+	case c.Format != OpenAI && c.Format != Responses: // Messages format
+		path = strings.TrimSuffix(path, "/v1") + "/v1"
+	case path == "":
+		path = "/v1"
+	}
+	u.Path, u.RawPath = path+route, ""
+	return u.String()
 }
 
 // Models lists the model ids an endpoint offers.
 func (c *Client) Models(ctx context.Context) ([]string, error) {
-	target := endpoint(c.BaseURL) + "/models"
-	if c.Format == Anthropic {
-		target = strings.TrimSuffix(strings.TrimRight(c.BaseURL, "/"), "/v1") + "/v1/models?limit=1000"
-	}
-	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", c.target("/models"), nil)
 	if err != nil {
 		return nil, err
+	}
+	if c.Format == Anthropic {
+		q := req.URL.Query()
+		q.Set("limit", "1000")
+		req.URL.RawQuery = q.Encode()
+		req.Header.Set("Anthropic-Version", "2023-06-01")
 	}
 	if c.APIKey != "" {
 		if c.Format == Anthropic {
 			req.Header.Set("X-Api-Key", c.APIKey)
-			req.Header.Set("Anthropic-Version", "2023-06-01")
 		}
 		if req.URL.Hostname() != "api.anthropic.com" {
 			req.Header.Set("Authorization", "Bearer "+c.APIKey)
 		}
+	}
+	for k, v := range c.Headers {
+		req.Header.Set(k, v)
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
@@ -317,17 +361,33 @@ func (c *Client) Models(ctx context.Context) ([]string, error) {
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("the model list request returned %s", resp.Status)
 	}
-	var out struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
-		return nil, fmt.Errorf("unexpected model list: %w", err)
+	return modelIDs(raw)
+}
+
+// modelIDs accepts the list shapes services use: {"data":[…]}, {"models":[…]}
+// or a bare array.
+func modelIDs(raw []byte) ([]string, error) {
+	type model struct{ ID, Name string }
+	var out struct{ Data, Models []model }
+	var list []model
+	if err := json.Unmarshal(raw, &list); err != nil {
+		if err = json.Unmarshal(raw, &out); err != nil {
+			return nil, fmt.Errorf("unexpected model list: %w", err)
+		}
+		list = append(out.Data, out.Models...)
 	}
 	var ids []string
-	for _, m := range out.Data {
-		ids = append(ids, m.ID)
+	for _, m := range list {
+		if id := cmp.Or(m.ID, m.Name); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, errors.New("no models in the list; type the names instead")
 	}
 	return ids, nil
 }

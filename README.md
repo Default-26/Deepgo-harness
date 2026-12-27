@@ -91,10 +91,16 @@ Groq, Mistral, xAI, Ollama, LM Studio) or **Custom**. Enter the base URL and key
 press the button that fetches the model list (or type the model names), and save.
 The models then appear in the model picker.
 
-- The API must be OpenAI-compatible (`/chat/completions`) or Anthropic-compatible
-  (`/messages`). Other formats do not work.
+- Formats: OpenAI chat completions (`/chat/completions`), OpenAI Responses
+  (`/responses`) and Anthropic Messages (`/messages`). Services that only have
+  their own private format do not work.
+- Extra headers cover gateways with their own authentication. For Azure OpenAI,
+  leave the key empty, add `api-key: …` as a header, keep `?api-version=…` in the
+  base URL and type the deployment name as the model.
+- Replies that are not streamed work too. A model that rejects tools can still
+  chat, but cannot read, change or run anything.
 - The agent's tools need a model that supports tool calling.
-- Keys are stored unencrypted in `~/.deepgo/providers.json` (mode 600 on Linux
+- Keys and header values are stored unencrypted in `~/.deepgo/providers.json` (mode 600 on Linux
   and macOS). Your conversation and the files the agent reads are sent to the
   address you enter, so only add services you trust.
 - This has been tested with a mock server, not with the listed services.

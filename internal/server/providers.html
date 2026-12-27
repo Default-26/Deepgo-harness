@@ -30,11 +30,13 @@
   <label for="name">Name</label>
   <input id="name">
   <label for="format">API format</label>
-  <select id="format"><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic-compatible</option></select>
+  <select id="format"><option value="openai">OpenAI-compatible</option><option value="responses">OpenAI Responses API</option><option value="anthropic">Anthropic-compatible</option></select>
   <label for="baseURL">Base URL</label>
   <input id="baseURL" required placeholder="https://example.com/v1">
   <label for="apiKey">API key</label>
   <input id="apiKey" type="password">
+  <label for="headers">Extra headers (optional, one "Name: value" per line)</label>
+  <textarea id="headers" placeholder="api-key: ..."></textarea>
   <label for="models">Models (one per line)</label>
   <textarea id="models"></textarea>
   <label for="contextWindow">Context window in tokens (optional)</label>

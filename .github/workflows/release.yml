@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Version tag (leave as is, or v0.2.0 and so on)
+        description: Version tag (leave as is for the next release)
         required: true
-        default: v0.1.0
+        default: v0.2.0
 permissions:
   contents: write
 jobs:

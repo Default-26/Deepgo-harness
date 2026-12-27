@@ -30,8 +30,12 @@ func openAIMessages(system string, msgs []Message) []map[string]any {
 				if !json.Valid([]byte(args)) {
 					args = "{}"
 				}
-				calls = append(calls, map[string]any{"id": b.ID, "type": "function",
-					"function": map[string]any{"name": b.Name, "arguments": args}})
+				call := map[string]any{"id": b.ID, "type": "function",
+					"function": map[string]any{"name": b.Name, "arguments": args}}
+				if len(b.Extra) > 0 {
+					call["extra_content"] = b.Extra
+				}
+				calls = append(calls, call)
 			}
 		}
 		switch {
@@ -74,10 +78,10 @@ func (c *Client) onceOpenAI(ctx context.Context, r Request, emit func(map[string
 	if c.APIKey != "" {
 		headers["Authorization"] = "Bearer " + c.APIKey
 	}
-	url := endpoint(c.BaseURL) + "/chat/completions"
+	url := c.target("/chat/completions")
 	resp, err := c.post(ctx, url, headers, body)
 	var api *apiError
-	if errors.As(err, &api) && api.status == 400 && strings.Contains(api.body, "stream_options") {
+	if errors.As(err, &api) && (api.status == 400 || api.status == 422) && strings.Contains(api.body, "stream_options") {
 		delete(body, "stream_options")
 		resp, err = c.post(ctx, url, headers, body)
 	}
@@ -85,7 +89,11 @@ func (c *Client) onceOpenAI(ctx context.Context, r Request, emit func(map[string
 		return Result{}, err
 	}
 	defer resp.Body.Close()
-	return parseOpenAI(resp.Body, emit)
+	stream, err := asStream(resp, chatEvents)
+	if err != nil {
+		return Result{}, err
+	}
+	return parseOpenAI(stream, emit)
 }
 
 type openAIChunk struct {
@@ -95,8 +103,9 @@ type openAIChunk struct {
 			Reasoning        string `json:"reasoning"`
 			ReasoningContent string `json:"reasoning_content"`
 			ToolCalls        []struct {
-				Index    int    `json:"index"`
-				ID       string `json:"id"`
+				Index    int             `json:"index"`
+				ID       string          `json:"id"`
+				Extra    json.RawMessage `json:"extra_content"`
 				Function struct {
 					Name      string `json:"name"`
 					Arguments string `json:"arguments"`
@@ -184,6 +193,9 @@ func parseOpenAI(r io.Reader, emit func(map[string]any)) (Result, error) {
 				calls[t.Index] = cur
 				emit(map[string]any{"type": "tool-call-delta", "index": cur.block, "id": id, "name": t.Function.Name, "argumentsDelta": ""})
 			}
+			if len(t.Extra) > 0 {
+				res.Blocks[cur.block].Extra = t.Extra
+			}
 			if t.Function.Arguments != "" {
 				res.Blocks[cur.block].Arguments += t.Function.Arguments
 				emit(map[string]any{"type": "tool-call-delta", "index": cur.block, "id": cur.id, "argumentsDelta": t.Function.Arguments})
@@ -211,7 +223,9 @@ func parseOpenAI(r io.Reader, emit func(map[string]any)) (Result, error) {
 		if b := &res.Blocks[i]; b.Type == "tool-call" && b.Arguments == "" {
 			b.Arguments = "{}"
 		}
-		emit(map[string]any{"type": "block-end", "index": i, "block": res.Blocks[i]})
+		public := res.Blocks[i]
+		public.Extra = nil
+		emit(map[string]any{"type": "block-end", "index": i, "block": public})
 	}
 	emit(map[string]any{"type": "usage", "usage": res.Usage})
 	return res, nil

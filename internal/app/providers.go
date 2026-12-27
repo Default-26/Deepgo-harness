@@ -5,7 +5,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,16 +28,31 @@ var (
 	providerData []byte
 )
 
+// hidden stands for a stored header value the UI never receives.
+const hidden = "••••"
+
+var headerName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+
 // Provider is a model API the user added.
 type Provider struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
-	Format        string   `json:"format"` // openai or anthropic
+	Format        string   `json:"format"` // openai, responses or anthropic
 	BaseURL       string   `json:"baseURL"`
 	APIKey        string   `json:"apiKey,omitempty"`
-	HasKey        bool     `json:"hasKey,omitempty"` // only in listings
+	HasKey        bool     `json:"hasKey,omitempty"`  // only in listings
+	Headers       []string `json:"headers,omitempty"` // "Name: value"; values are hidden in listings
 	Models        []string `json:"models"`
 	ContextWindow int      `json:"contextWindow,omitempty"`
+}
+
+func (p Provider) client() *llm.Client {
+	headers := map[string]string{}
+	for _, h := range p.Headers {
+		name, value, _ := strings.Cut(h, ":")
+		headers[name] = strings.TrimSpace(value)
+	}
+	return &llm.Client{Format: p.Format, BaseURL: p.BaseURL, APIKey: p.APIKey, Headers: headers}
 }
 
 type endpoint struct {
@@ -69,7 +86,7 @@ func (a *App) endpoint(sel Selection) (endpoint, error) {
 		if window <= 0 {
 			window = defaultCustom
 		}
-		return endpoint{&llm.Client{Format: p.Format, BaseURL: p.BaseURL, APIKey: p.APIKey}, window}, nil
+		return endpoint{p.client(), window}, nil
 	}
 	key, _ := a.apiKey()
 	if key == "" {
@@ -127,6 +144,12 @@ func (a *App) Providers() []Provider {
 	out := []Provider{}
 	for _, p := range a.providers {
 		p.HasKey, p.APIKey = p.APIKey != "", ""
+		var masked []string
+		for _, h := range p.Headers {
+			name, _, _ := strings.Cut(h, ":")
+			masked = append(masked, name+": "+hidden)
+		}
+		p.Headers = masked
 		out = append(out, p)
 	}
 	return out
@@ -140,15 +163,41 @@ func (a *App) complete(p Provider) (Provider, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
 		return p, errors.New("the base URL must start with http:// or https://")
 	}
-	if p.Format != llm.OpenAI && p.Format != llm.Anthropic {
+	if p.Format != llm.OpenAI && p.Format != llm.Anthropic && p.Format != llm.Responses {
 		return p, errors.New("choose the API format")
 	}
 	if p.Name == "" {
 		p.Name = u.Host
 	}
-	if old := a.provider(p.ID); old != nil && p.APIKey == "" && old.BaseURL == p.BaseURL {
+	old := a.provider(p.ID)
+	if old != nil && old.BaseURL != p.BaseURL {
+		old = nil // stored secrets stay with the address they were entered for
+	}
+	if old != nil && p.APIKey == "" {
 		p.APIKey = old.APIKey
 	}
+	var headers []string
+	for _, h := range p.Headers {
+		if h = strings.TrimSpace(h); h == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(h, ":")
+		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+		if !ok || !headerName.MatchString(name) || strings.ContainsAny(value, "\r\n\x00") {
+			return p, errors.New("write each header as Name: value")
+		}
+		if value == hidden {
+			value = ""
+			if old != nil {
+				value = old.client().Headers[name]
+			}
+			if value == "" {
+				return p, fmt.Errorf("enter the value of the %s header again", name)
+			}
+		}
+		headers = append(headers, name+": "+value)
+	}
+	p.Headers = headers
 	return p, nil
 }
 
@@ -198,5 +247,5 @@ func (a *App) FetchModels(ctx context.Context, p Provider) ([]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	return (&llm.Client{Format: p.Format, BaseURL: p.BaseURL, APIKey: p.APIKey}).Models(ctx)
+	return p.client().Models(ctx)
 }
