@@ -58,6 +58,8 @@ type session struct {
 
 	files tools.Files // what the model has read
 	jobs  tools.Jobs  // background commands
+
+	agents map[string]*background
 }
 
 type workspace struct {
@@ -76,6 +78,8 @@ type saved struct {
 	Pinned     []string             `json:"pinnedSessionIds"`
 	ReadTurn   map[string]int       `json:"readTurn"`
 	Selection  map[string]Selection `json:"selection"`
+	Goals      map[string]*Goal     `json:"goals,omitempty"`
+	Plans      map[string]string    `json:"plans,omitempty"` // mode to restore
 }
 
 // Selection is the model a session uses next.
@@ -113,6 +117,7 @@ type App struct {
 	storedKey string
 	providers []Provider
 	search    Search
+	closed    bool
 	receipts  map[string]M // uploads not yet named by a message
 	questions map[string]*question
 	mcpConfig mcpConfig
@@ -529,7 +534,12 @@ func (a *App) Close() {
 			st.client.Close()
 		}
 	}
-	a.mcp = nil
+	a.mcp, a.closed = nil, true
+	for _, s := range all {
+		for _, x := range s.agents {
+			x.cancel()
+		}
+	}
 	a.mu.Unlock()
 	for _, s := range all {
 		s.jobs.Close()

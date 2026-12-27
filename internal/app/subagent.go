@@ -17,8 +17,9 @@ const subagentSteps = 40
 var subagentTool = llm.Tool{Name: "subagent", Description: "Give a self-contained task to a helper agent with its own fresh context; only its final report comes back. " +
 	"Use it for broad searches or independent parts of a large job. Several calls in one reply run at the same time.",
 	Parameters: map[string]any{"type": "object", "required": []string{"description", "prompt"}, "properties": map[string]any{
-		"description": map[string]any{"type": "string", "description": "The task in 3-6 words."},
-		"prompt":      map[string]any{"type": "string", "description": "Everything the helper needs to know; it sees none of this conversation."},
+		"description":       map[string]any{"type": "string", "description": "The task in 3-6 words."},
+		"prompt":            map[string]any{"type": "string", "description": "Everything the helper needs to know; it sees none of this conversation."},
+		"run_in_background": map[string]any{"type": "boolean", "description": "Go on without waiting; read the report later with agent_output."},
 	}}}
 
 // helper is what one subagent needs, gathered while mu is held.
@@ -103,4 +104,12 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, er
 		}
 	}
 	return "", fmt.Errorf("the helper stopped after %d steps without finishing. Last words: %s", subagentSteps, clip(last, 2000))
+}
+
+func inBackground(raw string) bool {
+	var in struct {
+		Background bool `json:"run_in_background"`
+	}
+	json.Unmarshal([]byte(raw), &in)
+	return in.Background
 }

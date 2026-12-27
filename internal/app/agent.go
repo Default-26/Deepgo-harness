@@ -52,6 +52,12 @@ func (a *App) systemPrompt(s *session) string {
 			p += "\n\nProject notes from " + name + ":\n" + string(notes)
 		}
 	}
+	if g := a.saved.Goals[s.ID]; g != nil && g.Status == "active" {
+		p += "\n\nActive goal: " + g.Objective
+	}
+	if _, planning := a.saved.Plans[s.ID]; planning {
+		p += "\n\nPlan mode: investigate only, change nothing. When the plan is ready, call exit_plan_mode."
+	}
 	if list := a.skills(s.Cwd); len(list) > 0 {
 		p += "\n\nSkills (load one with the skill tool before a task it covers):"
 		for _, k := range list {
@@ -63,7 +69,14 @@ func (a *App) systemPrompt(s *session) string {
 
 // toolset is every tool offered in a session. Callers hold mu.
 func (a *App) toolset(s *session) []llm.Tool {
-	list := append(tools.Definitions(), subagentTool, askTool)
+	list := append(tools.Definitions(), subagentTool, agentOutputTool, agentStopTool, askTool, searchSessionsTool)
+	list = append(list, goalTools...)
+	if _, planning := a.saved.Plans[s.ID]; planning {
+		list = append(list, exitPlanTool)
+	}
+	if len(a.mcp) > 0 {
+		list = append(list, resourceTools...)
+	}
 	if a.search.Service != "" {
 		list = append(list, searchTool)
 	}
@@ -185,6 +198,7 @@ func (a *App) turn(ctx context.Context, s *session) {
 		}
 	}
 	a.append(s, "turn/end", M{"turn": turn, "reason": reason})
+	a.continueGoal(s, reason)
 }
 
 func (a *App) frame(s *session, frame M) {
@@ -296,8 +310,13 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 			if mode(s) != tools.FullAccess {
 				approvals[i] = envs[i].Approve
 			}
-			if call.Name == subagentTool.Name {
+			switch call.Name {
+			case subagentTool.Name:
 				helpers[i], errs[i] = a.helper(s, envs[i], approvals[i])
+			case "create_goal", "get_goal", "update_goal":
+				outs[i], errs[i] = a.goalTool(s, call.Name, call.Arguments)
+			case searchSessionsTool.Name:
+				outs[i], errs[i] = a.searchSessions(s, call.Arguments)
 			}
 		}
 		cwd, search := s.Cwd, a.search
@@ -311,8 +330,18 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 				switch {
 				case ctx.Err() != nil:
 					errs[i] = ctx.Err()
+				case call.Name == "create_goal" || call.Name == "get_goal" || call.Name == "update_goal" || call.Name == searchSessionsTool.Name:
+					// answered above, with the lock held
+				case call.Name == subagentTool.Name && inBackground(call.Arguments):
+					outs[i], errs[i] = a.startAgent(s, helpers[i], call.Arguments)
 				case call.Name == subagentTool.Name:
 					outs[i], errs[i] = a.runSubagent(ctx, helpers[i], call.Arguments)
+				case call.Name == agentOutputTool.Name || call.Name == agentStopTool.Name:
+					outs[i], errs[i] = a.agentControl(ctx, s, call.Name, call.Arguments)
+				case call.Name == exitPlanTool.Name:
+					outs[i], errs[i] = a.exitPlan(ctx, s, call.Arguments)
+				case call.Name == "list_mcp_resources" || call.Name == "read_mcp_resource":
+					outs[i], errs[i] = a.resource(ctx, call.Name, call.Arguments, approvals[i])
 				case call.Name == skillTool.Name:
 					outs[i], errs[i] = a.loadSkill(cwd, call.Arguments)
 				case call.Name == askTool.Name:
@@ -353,9 +382,16 @@ func (a *App) helper(s *session, env tools.Env, approve func(context.Context, st
 	if effort == "" {
 		effort = "high"
 	}
-	list := slices.DeleteFunc(a.toolset(s), func(t llm.Tool) bool {
-		return t.Name == subagentTool.Name || t.Name == askTool.Name || t.Name == "todo_write"
-	})
+	// A helper gets the working tools only: nothing that asks the user, changes
+	// the session's plan or starts further helpers.
+	list := slices.DeleteFunc(tools.Definitions(), func(t llm.Tool) bool { return t.Name == "todo_write" })
+	if len(a.skills(s.Cwd)) > 0 {
+		list = append(list, skillTool)
+	}
+	if a.search.Service != "" {
+		list = append(list, searchTool)
+	}
+	list = append(list, a.mcpTools()...)
 	return helper{client: ep.client, env: env, cwd: s.Cwd, search: a.search, approve: approve,
 		request: llm.Request{Model: sel.Model, System: a.systemPrompt(s), Tools: list, Effort: effort, MaxTokens: ep.maxTokens()}}, nil
 }

@@ -28,6 +28,7 @@ type params struct {
 	ClientTimeZone  string `json:"clientTimeZone"`
 	Content         []M    `json:"content"`
 	Attachment      M      `json:"attachment"`
+	AtSeq           *int   `json:"atSeq"`
 	Provider        string `json:"provider"`
 	Model           string `json:"model"`
 	Effort          string `json:"reasoningEffort"`
@@ -75,6 +76,8 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		}
 		sort.Slice(items, func(i, j int) bool { return items[i]["updatedAt"].(int64) > items[j]["updatedAt"].(int64) })
 		return M{"items": items}, nil
+	case "session/fork":
+		return a.fork(r.SessionID, r.AtSeq)
 	case "session/create":
 		return a.create(r)
 	case "session/attachment":
@@ -125,6 +128,9 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		return a.providerNames(), nil
 	case "commands/list":
 		return []M{{"definitionId": "deepgo/compact", "name": "compact", "description": "Summarize the conversation to free up context"},
+			{"definitionId": "deepgo/plan", "name": "plan", "description": "Plan first; changes need your approval", "input": M{"hint": "off"}},
+			{"definitionId": "deepgo/goal", "name": "goal", "description": "Keep working until a goal is met", "input": M{"hint": "the goal, or off"}},
+			{"definitionId": "deepgo/save", "name": "save", "description": "Save this conversation as Markdown"},
 			{"definitionId": "deepgo/permission", "name": "permission", "description": "Set the permission preset",
 				"input": M{"hint": "read-only | workspace-write | danger-full-access"}}}, nil
 	case "commands/execute":
@@ -355,6 +361,37 @@ func (a *App) command(sessionID, line string) (any, error) {
 	if name == "compact" && preset == "" {
 		return a.compactNow(s), nil
 	}
+	switch name {
+	case "goal":
+		return a.commandResult(s, name, preset, func() (string, error) {
+			switch preset {
+			case "":
+				return a.goalTool(s, "get_goal", "{}")
+			case "off":
+				a.setGoal(s.ID, nil)
+				return "goal cleared", nil
+			}
+			a.setGoal(s.ID, &Goal{Objective: preset, Status: "active"})
+			a.splice(s, "next-turn", []M{{"role": "user", "id": UUID(), "source": M{"kind": "user"},
+				"content": []M{{"type": "text", "text": preset}}}}, 0)
+			a.start(s)
+			return "goal set; /goal off stops it", nil
+		}), nil
+	case "plan":
+		return a.commandResult(s, name, preset, func() (string, error) {
+			if preset == "off" {
+				a.endPlan(s)
+				return "plan mode off", nil
+			}
+			a.startPlan(s)
+			return "plan mode on: read-only until you approve the plan", nil
+		}), nil
+	case "save":
+		return a.commandResult(s, name, preset, func() (string, error) {
+			file, err := a.export(s)
+			return "saved " + file + " in the project folder", err
+		}), nil
+	}
 	if name != "permission" || !tools.ValidMode(preset) {
 		return nil, nil // not a command; the UI reports it
 	}
@@ -401,6 +438,18 @@ func (a *App) compactNow(s *session) M {
 		a.run(ctx, s)
 	}()
 	return M{"commandId": id, "result": M{"kind": "success", "text": "compacting…"}}
+}
+
+func (a *App) commandResult(s *session, name, rest string, run func() (string, error)) M {
+	id := "cmd-" + UUID()[:8]
+	a.append(s, "command/run", M{"commandId": id, "name": name, "args": " " + rest, "source": M{"kind": "user"}})
+	kind := "success"
+	text, err := run()
+	if err != nil {
+		kind, text = "error", err.Error()
+	}
+	a.append(s, "command/done", M{"commandId": id, "kind": kind, "text": text})
+	return M{"commandId": id, "result": M{"kind": kind, "text": text}}
 }
 
 func (a *App) addWorkspace(path string) (*workspace, bool, error) {

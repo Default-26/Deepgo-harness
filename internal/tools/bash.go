@@ -115,7 +115,7 @@ func bash(ctx context.Context, env Env, mode string, a args) (string, error) {
 		}
 	}
 	if a.Background {
-		return env.Jobs.start(argv, dir)
+		return env.Jobs.start(argv, dir, a.Interactive)
 	}
 	timeout := time.Duration(a.TimeoutMs) * time.Millisecond
 	if timeout <= 0 {
@@ -151,12 +151,13 @@ type job struct {
 	out    capped
 	cancel context.CancelFunc
 	done   chan struct{}
-	err    error // set before done closes
+	err    error          // set before done closes
+	stdin  io.WriteCloser // nil unless started as interactive
 }
 
 const maxJobs = 8
 
-func (j *Jobs) start(argv []string, dir string) (string, error) {
+func (j *Jobs) start(argv []string, dir string, interactive bool) (string, error) {
 	if j == nil {
 		return "", errors.New("background jobs are not available")
 	}
@@ -177,6 +178,13 @@ func (j *Jobs) start(argv []string, dir string) (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &job{cancel: cancel, done: make(chan struct{})}
 	cmd := command(ctx, argv, dir, &x.out)
+	if interactive {
+		var err error
+		if x.stdin, err = cmd.StdinPipe(); err != nil {
+			cancel()
+			return "", err
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		cancel()
 		return "", err
@@ -229,6 +237,41 @@ func (j *Jobs) output(ctx context.Context, a args) (string, error) {
 	default:
 	}
 	return "[" + status + "]\n" + x.out.take(), nil
+}
+
+// input types into an interactive job. Without Full Access every entry is
+// approved, because a shell runs whatever it is given.
+func (j *Jobs) input(ctx context.Context, env Env, mode string, a args) (string, error) {
+	x, err := j.get(a.JobID)
+	if err != nil {
+		return "", err
+	}
+	if x.stdin == nil {
+		return "", errors.New("that job was not started with interactive")
+	}
+	if mode != FullAccess {
+		if err := ask(ctx, env, "typing into a running program", a.Input); err != nil {
+			return "", err
+		}
+	}
+	// A program that does not read would otherwise block the turn.
+	sent := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(x.stdin, a.Input)
+		sent <- err
+	}()
+	select {
+	case err = <-sent:
+	case <-time.After(5 * time.Second):
+		err = errors.New("the program is not reading its input")
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	if err != nil {
+		return "", err
+	}
+	a.WaitMs = max(a.WaitMs, 1000)
+	return j.output(ctx, a)
 }
 
 func (j *Jobs) kill(id string) (string, error) {

@@ -237,3 +237,55 @@ func (a *App) SaveMCP(text string) error {
 	a.connectMCP()
 	return nil
 }
+
+var resourceTools = []llm.Tool{
+	{Name: "list_mcp_resources", Description: "List the resources of the connected MCP servers.",
+		Parameters: map[string]any{"type": "object", "properties": map[string]any{}}},
+	{Name: "read_mcp_resource", Description: "Read one resource of an MCP server.",
+		Parameters: map[string]any{"type": "object", "required": []string{"server", "uri"}, "properties": map[string]any{
+			"server": map[string]any{"type": "string"}, "uri": map[string]any{"type": "string"}}}},
+}
+
+// resource serves the two MCP resource tools. It is called without mu.
+func (a *App) resource(ctx context.Context, name, raw string, approve func(context.Context, string, string) (bool, error)) (string, error) {
+	var in struct{ Server, URI string }
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	clients := map[string]*mcp.Client{}
+	for n, st := range a.mcp {
+		if st.client != nil {
+			clients[n] = st.client
+		}
+	}
+	a.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if name == "list_mcp_resources" {
+		var b strings.Builder
+		for _, n := range slices.Sorted(maps.Keys(clients)) {
+			list, err := clients[n].Resources(ctx)
+			if err != nil {
+				list = err.Error() // many servers have no resources
+			}
+			b.WriteString(n + ": " + list + "\n")
+		}
+		return clip(b.String(), 30000), nil
+	}
+	client := clients[in.Server]
+	if client == nil {
+		return "", errors.New("no connected MCP server named " + in.Server)
+	}
+	if approve != nil {
+		ok, err := approve(ctx, "read a resource of the MCP server "+in.Server, clip(in.URI, 1000))
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return "", errors.New("the user rejected this operation")
+		}
+	}
+	out, err := client.Read(ctx, in.URI)
+	return clip(out, 60000), err
+}

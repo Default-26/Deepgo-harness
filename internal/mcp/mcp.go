@@ -335,3 +335,30 @@ func (t *tail) String() string {
 	defer t.mu.Unlock()
 	return strings.TrimSpace(string(t.data))
 }
+
+// Resources lists what the server lets a client read.
+func (c *Client) Resources(ctx context.Context) (string, error) {
+	raw, err := c.request(ctx, "resources/list", map[string]any{})
+	return string(raw), err
+}
+
+// Read returns the text of one resource.
+func (c *Client) Read(ctx context.Context, uri string) (string, error) {
+	raw, err := c.request(ctx, "resources/read", map[string]any{"uri": uri})
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Contents []struct {
+			Text string `json:"text"`
+		} `json:"contents"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", err
+	}
+	var parts []string
+	for _, p := range out.Contents {
+		parts = append(parts, p.Text)
+	}
+	return strings.Join(parts, "\n"), nil
+}

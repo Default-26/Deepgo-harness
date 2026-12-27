@@ -46,6 +46,8 @@ type args struct {
 	Command     string  `json:"command"`
 	Workdir     string  `json:"workdir"`
 	TimeoutMs   float64 `json:"timeoutMs"`
+	Interactive bool    `json:"interactive"`
+	Input       string  `json:"input"`
 	FilePath    string  `json:"file_path"`
 	Content     string  `json:"content"`
 	OldString   string  `json:"old_string"`
@@ -86,9 +88,13 @@ func Definitions() []llm.Tool {
 		{Name: "bash", Description: "Run a bash command in the workspace. Each call is a new shell. Long output keeps its start and end.", Parameters: obj([]string{"command"}, escalate(map[string]any{
 			"command": str("The command to run."), "description": str("What the command does, in 5-10 words."),
 			"workdir": str("Working directory; defaults to the workspace."), "timeoutMs": num("Timeout in milliseconds, default 120000, max 600000."),
-			"run_in_background": boolean("For servers and long tasks: return a job id at once. Read it with job_output, stop it with job_kill.")}))},
+			"run_in_background": boolean("For servers and long tasks: return a job id at once. Read it with job_output, stop it with job_kill."),
+			"interactive":       boolean("With run_in_background: keep input open, for a shell or REPL driven with job_input.")}))},
 		{Name: "job_output", Description: "Read new output of a background job.", Parameters: obj([]string{"job_id"}, map[string]any{
 			"job_id": str("Job id."), "waitMs": num("Wait up to this long for the job to finish, max 60000.")})},
+		{Name: "job_input", Description: "Type into an interactive background job and read what it prints. End a line with \n.",
+			Parameters: obj([]string{"job_id", "input"}, map[string]any{"job_id": str("Job id."), "input": str("Text to type."),
+				"waitMs": num("Wait up to this long for it to finish, max 60000.")})},
 		{Name: "job_kill", Description: "Stop a background job.", Parameters: obj([]string{"job_id"}, map[string]any{"job_id": str("Job id.")})},
 		{Name: "read", Description: "Read a text file with line numbers.", Parameters: obj([]string{"file_path"}, map[string]any{
 			"file_path": str("Path to read."), "offset": num("1-based first line."), "limit": num("Maximum lines, default 2000.")})},
@@ -142,6 +148,8 @@ func Run(ctx context.Context, env Env, name, raw string) (string, error) {
 		return search(ctx, env, name, a)
 	case "job_output":
 		return env.Jobs.output(ctx, a)
+	case "job_input":
+		return env.Jobs.input(ctx, env, mode, a)
 	case "job_kill":
 		return env.Jobs.kill(a.JobID)
 	case "web_fetch":
