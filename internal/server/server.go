@@ -80,6 +80,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/remote.mux":
 		s.stream(w, r)
+	case r.URL.Path == "/api/session/uploadFileBinary":
+		s.upload(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		s.rpc(w, r)
 	case r.URL.Path == "/open-in-app/apps":
@@ -215,8 +217,10 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return nil, err
 		}
-		if v, ok := in.Outcome.Value.(string); ok && in.Outcome.Kind == "result" {
-			s.App.Answer(in.EventID, v)
+		if in.Outcome.Kind == "result" {
+			s.App.Answer(in.EventID, in.Outcome.Value)
+		} else {
+			s.App.Answer(in.EventID, nil)
 		}
 		return nil, nil
 	// Features with nothing to report.

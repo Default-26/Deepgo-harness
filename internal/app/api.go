@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ type params struct {
 	Mode            string `json:"mode"`
 	ClientTimeZone  string `json:"clientTimeZone"`
 	Content         []M    `json:"content"`
+	Attachment      M      `json:"attachment"`
 	Provider        string `json:"provider"`
 	Model           string `json:"model"`
 	Effort          string `json:"reasoningEffort"`
@@ -75,6 +77,13 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		return M{"items": items}, nil
 	case "session/create":
 		return a.create(r)
+	case "session/attachment":
+		id, _ := r.Attachment["attachmentId"].(string)
+		data, err := a.imageData(id)
+		if err != nil {
+			return nil, err
+		}
+		return M{"attachment": r.Attachment, "data": data}, nil
 	case "session/prompt":
 		return a.prompt(r)
 	case "session/cancel":
@@ -289,10 +298,35 @@ func (a *App) prompt(r params) (any, error) {
 	}
 	content := []M{}
 	for _, c := range r.Content {
-		if c["type"] != "text" {
-			return nil, errors.New("only text input is supported")
+		switch c["type"] {
+		case "text":
+			content = append(content, M{"type": "text", "text": c["text"]})
+		case "image", "file":
+			if id, ok := c["receiptId"].(string); ok {
+				part := a.receipts[s.ID+"/"+id]
+				if part == nil {
+					return nil, errors.New("the file was not uploaded for this session")
+				}
+				content = append(content, part)
+				continue
+			}
+			if c["type"] != "image" {
+				return nil, errors.New("the file was not uploaded")
+			}
+			encoded, _ := c["data"].(string)
+			data, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil || len(data) == 0 {
+				return nil, errors.New("could not read the image")
+			}
+			name, _ := c["name"].(string)
+			ref, err := a.saveImage(data, name)
+			if err != nil {
+				return nil, err
+			}
+			content = append(content, M{"type": "image", "attachment": ref})
+		default:
+			return nil, errors.New("only text and images are supported")
 		}
-		content = append(content, M{"type": "text", "text": c["text"]})
 	}
 	if len(content) == 0 {
 		return nil, errors.New("empty prompt")
@@ -496,6 +530,9 @@ func (a *App) Subscribe(sub *Sub) (func(), error) {
 		for id, p := range a.approvals {
 			sub.Send(waterfall(id, p))
 		}
+		for id, q := range a.questions {
+			sub.Send(questionWaterfall(id, q))
+		}
 	}
 	a.subs[sub] = true
 	return func() {
@@ -505,11 +542,18 @@ func (a *App) Subscribe(sub *Sub) (func(), error) {
 	}, nil
 }
 
-// Answer delivers the user's decision on a pending approval.
-func (a *App) Answer(eventID, outcome string) {
+// Answer delivers the user's reply to a pending approval or question.
+func (a *App) Answer(eventID string, value any) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if p, ok := a.approvals[eventID]; ok {
+	if q, ok := a.questions[eventID]; ok {
+		select {
+		case q.answer <- value:
+		default:
+		}
+	}
+	outcome, isText := value.(string)
+	if p, ok := a.approvals[eventID]; ok && isText {
 		select {
 		case p.answer <- outcome:
 		default:

@@ -112,6 +112,9 @@ type App struct {
 	subs      map[*Sub]bool
 	storedKey string
 	providers []Provider
+	search    Search
+	receipts  map[string]M // uploads not yet named by a message
+	questions map[string]*question
 	mcpConfig mcpConfig
 	mcp       map[string]*mcpState
 }
@@ -135,11 +138,11 @@ func now() int64 { return time.Now().UnixMilli() }
 
 // New loads state from cfg.Dir.
 func New(cfg Config) (*App, error) {
-	a := &App{cfg: cfg, sessions: map[string]*session{}, approvals: map[string]*approval{}, subs: map[*Sub]bool{}}
+	a := &App{cfg: cfg, sessions: map[string]*session{}, approvals: map[string]*approval{}, questions: map[string]*question{}, subs: map[*Sub]bool{}}
 	if err := os.MkdirAll(filepath.Join(cfg.Dir, "sessions"), 0o700); err != nil {
 		return nil, err
 	}
-	for name, v := range map[string]any{"state.json": &a.saved, "credentials.json": &a.storedKey, "providers.json": &a.providers, "mcp.json": &a.mcpConfig} {
+	for name, v := range map[string]any{"state.json": &a.saved, "credentials.json": &a.storedKey, "providers.json": &a.providers, "mcp.json": &a.mcpConfig, "search.json": &a.search} {
 		data, err := os.ReadFile(filepath.Join(cfg.Dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -335,12 +338,18 @@ func (a *App) appendSurface(s *session, typ string, data M) int {
 	return a.add(s, Event{Type: typ, Data: data, SurfaceOp: "append"})
 }
 
-func (a *App) appendResult(s *session, turn, step int, callID string, source int, text string, isError bool) {
+func (a *App) appendResult(s *session, turn, step int, callID string, source int, text string, isError bool, images ...M) {
+	content := []M{{"type": "text", "text": text}}
+	for _, ref := range images {
+		if ref != nil {
+			content = append(content, M{"type": "image", "attachment": ref})
+		}
+	}
 	a.add(s, Event{Type: "tool/result", SurfaceOp: "append", SourceEventSeqs: []int{source}, Data: M{
 		"turn": turn, "step": step,
 		"message": M{"role": "tool", "id": UUID(), "toolCallId": callID, "isError": isError,
 			"source":  M{"kind": "tool", "callId": callID},
-			"content": []M{{"type": "text", "text": text}}},
+			"content": content},
 		"meta": M{"cwd": s.Cwd},
 	}})
 }
@@ -453,6 +462,7 @@ func (a *App) projections(s *session) M {
 		"actionCards":      []any{},
 		"contextPressure":  M{},
 		"subagentTiming":   nil,
+		"imageLimits":      imageLimits(),
 	}
 	// Normalise to plain JSON values so changes can be compared.
 	var out M

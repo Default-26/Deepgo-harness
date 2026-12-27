@@ -26,7 +26,7 @@ const DefaultBaseURL = "https://api.deepseek.com/anthropic"
 
 // Block is one piece of message content, in the shape the web UI renders.
 type Block struct {
-	Type      string `json:"type"` // text, reasoning, tool-call
+	Type      string `json:"type"` // text, reasoning, tool-call, image
 	Text      string `json:"text,omitempty"`
 	ID        string `json:"id,omitempty"`
 	Name      string `json:"name,omitempty"`
@@ -36,6 +36,18 @@ type Block struct {
 	// Extra is provider data on a tool call that must be sent back unchanged
 	// (Gemini thought signatures).
 	Extra json.RawMessage `json:"extra,omitempty"`
+	// Attachment points at a stored image; Data and MediaType are filled in
+	// for the request only.
+	Attachment *Attachment `json:"attachment,omitempty"`
+	Data       string      `json:"-"`
+	MediaType  string      `json:"-"`
+}
+
+// Attachment is a stored image.
+type Attachment struct {
+	ID        string `json:"attachmentId"`
+	MediaType string `json:"mediaType"`
+	Name      string `json:"name,omitempty"`
 }
 
 // Message is one conversation turn. Role is user, assistant or tool.
@@ -114,11 +126,17 @@ func wireMessages(msgs []Message) []map[string]any {
 			for _, b := range m.Blocks {
 				text += b.Text
 			}
-			push("user", []map[string]any{{"type": "tool_result", "tool_use_id": m.ToolCallID, "content": text, "is_error": m.IsError}})
+			var content any = text
+			if images := anthropicImages(m.Blocks); len(images) > 0 {
+				content = append([]map[string]any{{"type": "text", "text": text}}, images...)
+			}
+			push("user", []map[string]any{{"type": "tool_result", "tool_use_id": m.ToolCallID, "content": content, "is_error": m.IsError}})
 			continue
 		}
 		for _, b := range m.Blocks {
 			switch b.Type {
+			case "image":
+				c = append(c, anthropicImages([]Block{b})...)
 			case "text":
 				if b.Text != "" {
 					c = append(c, map[string]any{"type": "text", "text": b.Text})
@@ -138,6 +156,42 @@ func wireMessages(msgs []Message) []map[string]any {
 			}
 		}
 		push(m.Role, c)
+	}
+	return out
+}
+
+func anthropicImages(blocks []Block) (out []map[string]any) {
+	for _, b := range blocks {
+		if b.Type == "image" && b.Data != "" {
+			out = append(out, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": b.MediaType, "data": b.Data}})
+		}
+	}
+	return out
+}
+
+func imageURLs(blocks []Block) (out []string) {
+	for _, b := range blocks {
+		if b.Type == "image" && b.Data != "" {
+			out = append(out, "data:"+b.MediaType+";base64,"+b.Data)
+		}
+	}
+	return out
+}
+
+func hasImages(msgs []Message) bool {
+	return slices.ContainsFunc(msgs, func(m Message) bool { return len(imageURLs(m.Blocks)) > 0 })
+}
+
+// withoutImages replaces pictures with a note, for models that cannot see.
+func withoutImages(msgs []Message) []Message {
+	out := slices.Clone(msgs)
+	for i := range out {
+		out[i].Blocks = slices.Clone(out[i].Blocks)
+		for j, b := range out[i].Blocks {
+			if b.Type == "image" {
+				out[i].Blocks[j] = Block{Type: "text", Text: "(an image you cannot see: this model does not accept images)"}
+			}
+		}
 	}
 	return out
 }
@@ -165,6 +219,8 @@ func ContextExceeded(err error) bool {
 var noTools = regexp.MustCompile(`(?i)(does not|doesn't|do not) support[^."]{0,20}(tools|tool use|tool calling|function)|` +
 	`(tools?|tool use|tool calling|function calling)[^."]{0,20}(is |are )?(not (currently )?supported|unsupported)`)
 
+var noImages = regexp.MustCompile(`(?i)image|vision|multimodal|content must be a string`)
+
 // retryDelay is the first backoff step. Tests shorten it.
 var retryDelay = time.Second
 
@@ -188,8 +244,13 @@ func (c *Client) Stream(ctx context.Context, r Request, emit func(map[string]any
 			once = c.onceResponses
 		}
 		res, err := once(ctx, r, wrapped)
-		// Some models refuse any request that offers tools. Let them chat.
 		var refused *apiError
+		if err != nil && !shown && hasImages(r.Messages) && errors.As(err, &refused) && refused.status < 500 &&
+			noImages.MatchString(refused.body) {
+			r.Messages = withoutImages(r.Messages)
+			res, err = once(ctx, r, wrapped)
+		}
+		// Some models refuse any request that offers tools. Let them chat.
 		if err != nil && !shown && len(r.Tools) > 0 && errors.As(err, &refused) && refused.status < 500 &&
 			noTools.MatchString(refused.body) {
 			r.Tools = nil

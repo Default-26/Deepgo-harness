@@ -102,6 +102,23 @@ $('mcpSave').onclick = async () => {
     $('mcpStatus').textContent = e.message;
   }
 };
+async function searchRefresh() {
+  const { search } = await api({ action: 'search' });
+  $('searchService').value = search.service || '';
+  $('searchURL').value = search.url || '';
+  $('searchKey').value = '';
+  $('searchKey').placeholder = search.hasKey ? 'saved (leave empty to keep)' : '';
+}
+$('searchSave').onclick = async () => {
+  try {
+    await api({ action: 'search-save', search: { service: $('searchService').value, key: $('searchKey').value, url: $('searchURL').value } });
+    $('searchStatus').textContent = 'Saved.';
+    searchRefresh();
+  } catch (e) {
+    $('searchStatus').textContent = e.message;
+  }
+};
 fill({});
 refresh();
 mcpRefresh(true);
+searchRefresh();

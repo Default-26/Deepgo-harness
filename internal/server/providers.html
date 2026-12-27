@@ -59,5 +59,13 @@
 }'></textarea>
 <div class="row"><button type="button" id="mcpSave" class="primary">Save and connect</button></div>
 <div id="mcpStatus" role="status"></div>
+<h2 style="margin-top:28px">Web search</h2>
+<p>Needed for the web_search tool.</p>
+<label for="searchService">Service</label>
+<select id="searchService"><option value="">Off</option><option value="tavily">Tavily</option><option value="brave">Brave Search</option><option value="searxng">SearXNG (your own server)</option></select>
+<label for="searchKey">API key</label><input id="searchKey" type="password">
+<label for="searchURL">SearXNG address</label><input id="searchURL" placeholder="http://127.0.0.1:8888">
+<div class="row"><button type="button" id="searchSave" class="primary">Save search</button></div>
+<div id="searchStatus" role="status"></div>
 <script src="/providers.js"></script>
 </html>

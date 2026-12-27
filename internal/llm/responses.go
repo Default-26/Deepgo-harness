@@ -13,7 +13,24 @@ import (
 
 func responsesInput(msgs []Message) []map[string]any {
 	out := []map[string]any{}
+	var seen []string
+	parts := func(text string, images []string) any {
+		list := []map[string]any{{"type": "input_text", "text": text}}
+		for _, u := range images {
+			list = append(list, map[string]any{"type": "input_image", "image_url": u})
+		}
+		return list
+	}
+	flush := func() {
+		if len(seen) > 0 {
+			out = append(out, map[string]any{"role": "user", "content": parts("Images returned by the tools:", seen)})
+			seen = nil
+		}
+	}
 	for _, m := range msgs {
+		if m.Role != "tool" {
+			flush()
+		}
 		text := ""
 		var calls []map[string]any
 		for _, b := range m.Blocks {
@@ -30,13 +47,17 @@ func responsesInput(msgs []Message) []map[string]any {
 		}
 		if m.Role == "tool" {
 			out = append(out, map[string]any{"type": "function_call_output", "call_id": m.ToolCallID, "output": text})
+			seen = append(seen, imageURLs(m.Blocks)...)
 			continue
 		}
-		if text != "" {
+		if images := imageURLs(m.Blocks); len(images) > 0 {
+			out = append(out, map[string]any{"role": m.Role, "content": parts(text, images)})
+		} else if text != "" {
 			out = append(out, map[string]any{"role": m.Role, "content": text})
 		}
 		out = append(out, calls...)
 	}
+	flush()
 	return out
 }
 

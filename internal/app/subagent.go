@@ -27,6 +27,7 @@ type helper struct {
 	client  *llm.Client
 	env     tools.Env
 	cwd     string
+	search  Search
 	approve func(context.Context, string, string) (bool, error) // nil with full access
 }
 
@@ -81,6 +82,8 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, er
 						out, err = a.loadSkill(h.cwd, call.Arguments)
 					case strings.HasPrefix(call.Name, "mcp__"):
 						out, err = a.callMCP(ctx, call.Name, call.Arguments, h.approve)
+					case call.Name == searchTool.Name:
+						out, err = webSearch(ctx, h.search, call.Arguments)
 					default:
 						out, err = tools.Run(ctx, h.env, call.Name, call.Arguments)
 					}

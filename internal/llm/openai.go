@@ -16,7 +16,17 @@ func openAIMessages(system string, msgs []Message) []map[string]any {
 	if system != "" {
 		out = append(out, map[string]any{"role": "system", "content": system})
 	}
+	var seen []string // images of tool results; tool messages cannot carry them
+	flush := func() {
+		if len(seen) > 0 {
+			out = append(out, map[string]any{"role": "user", "content": imageParts("Images returned by the tools:", seen)})
+			seen = nil
+		}
+	}
 	for _, m := range msgs {
+		if m.Role != "tool" {
+			flush()
+		}
 		text, reasoning := "", ""
 		var calls []map[string]any
 		for _, b := range m.Blocks {
@@ -40,6 +50,7 @@ func openAIMessages(system string, msgs []Message) []map[string]any {
 		}
 		switch {
 		case m.Role == "tool":
+			seen = append(seen, imageURLs(m.Blocks)...)
 			out = append(out, map[string]any{"role": "tool", "tool_call_id": m.ToolCallID, "content": text})
 		case m.Role == "assistant":
 			if text == "" && len(calls) == 0 {
@@ -55,10 +66,26 @@ func openAIMessages(system string, msgs []Message) []map[string]any {
 			}
 			out = append(out, msg)
 		default:
-			out = append(out, map[string]any{"role": m.Role, "content": text})
+			var content any = text
+			if images := imageURLs(m.Blocks); len(images) > 0 {
+				content = imageParts(text, images)
+			}
+			out = append(out, map[string]any{"role": m.Role, "content": content})
 		}
 	}
+	flush()
 	return out
+}
+
+func imageParts(text string, images []string) []map[string]any {
+	parts := []map[string]any{}
+	if text != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": text})
+	}
+	for _, u := range images {
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": u}})
+	}
+	return parts
 }
 
 func (c *Client) onceOpenAI(ctx context.Context, r Request, emit func(map[string]any)) (Result, error) {

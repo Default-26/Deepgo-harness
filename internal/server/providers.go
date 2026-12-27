@@ -51,6 +51,7 @@ func (s *Server) local(w http.ResponseWriter, r *http.Request) bool {
 		Action   string       `json:"action"`
 		Provider app.Provider `json:"provider"`
 		Config   string       `json:"config"`
+		Search   app.Search   `json:"search"`
 	}
 	out := map[string]any{}
 	err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in)
@@ -68,6 +69,10 @@ func (s *Server) local(w http.ResponseWriter, r *http.Request) bool {
 			out["config"], out["servers"] = s.App.MCP()
 		case "mcp-save":
 			err = s.App.SaveMCP(in.Config)
+		case "search":
+			out["search"] = s.App.SearchSettings()
+		case "search-save":
+			err = s.App.SaveSearch(in.Search)
 		default:
 			http.Error(w, "unknown action", http.StatusBadRequest)
 			return true

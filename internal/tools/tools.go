@@ -212,3 +212,19 @@ func (env Env) target(p string) (string, error) {
 	}
 	return full, nil
 }
+
+// ReadBytes returns a whole file, with the same access rules as read.
+func (env Env) ReadBytes(path string, limit int64) ([]byte, error) {
+	full, err := env.target(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, errors.New("not a regular file, or too large")
+	}
+	return os.ReadFile(full)
+}

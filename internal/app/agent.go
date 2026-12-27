@@ -63,7 +63,10 @@ func (a *App) systemPrompt(s *session) string {
 
 // toolset is every tool offered in a session. Callers hold mu.
 func (a *App) toolset(s *session) []llm.Tool {
-	list := append(tools.Definitions(), subagentTool)
+	list := append(tools.Definitions(), subagentTool, askTool)
+	if a.search.Service != "" {
+		list = append(list, searchTool)
+	}
 	if len(a.skills(s.Cwd)) > 0 {
 		list = append(list, skillTool)
 	}
@@ -202,7 +205,7 @@ func (a *App) step(ctx context.Context, s *session, turn, step int) (done bool, 
 	if err != nil {
 		return false, err
 	}
-	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: history(s), Tools: a.toolset(s), Effort: effort, MaxTokens: ep.maxTokens()}
+	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: a.loadImages(history(s)), Tools: a.toolset(s), Effort: effort, MaxTokens: ep.maxTokens()}
 	a.logHeader(s, M{"config": M{"provider": sel.Provider, "model": sel.Model, "reasoningEffort": effort, "maxTokens": req.MaxTokens}, "tools": req.Tools})
 	a.append(s, "request/context", M{"provider": sel.Provider, "model": sel.Model, "contextWindow": ep.window, "systemPromptUpdate": "in-history"})
 
@@ -280,6 +283,7 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 		sources[i] = a.append(s, "tool/call", M{"turn": turn, "step": step, "callId": call.ID, "name": call.Name, "arguments": call.Arguments})
 	}
 	outs, errs := make([]string, len(calls)), make([]error, len(calls))
+	images := make([]M, len(calls))
 	if len(calls) == 1 && calls[0].Name == "todo_write" {
 		outs[0], errs[0] = a.writeTodos(s, calls[0].Arguments)
 	} else {
@@ -296,7 +300,7 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 				helpers[i], errs[i] = a.helper(s, envs[i], approvals[i])
 			}
 		}
-		cwd := s.Cwd
+		cwd, search := s.Cwd, a.search
 		a.mu.Unlock()
 		var wg sync.WaitGroup
 		for i, call := range calls {
@@ -311,6 +315,12 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 					outs[i], errs[i] = a.runSubagent(ctx, helpers[i], call.Arguments)
 				case call.Name == skillTool.Name:
 					outs[i], errs[i] = a.loadSkill(cwd, call.Arguments)
+				case call.Name == askTool.Name:
+					outs[i], errs[i] = a.askUser(ctx, s, call.Arguments)
+				case call.Name == searchTool.Name:
+					outs[i], errs[i] = webSearch(ctx, search, call.Arguments)
+				case call.Name == "read" && isImage(call.Arguments):
+					outs[i], images[i], errs[i] = a.readImage(envs[i], call.Arguments)
 				case strings.HasPrefix(call.Name, "mcp__"):
 					outs[i], errs[i] = a.callMCP(ctx, call.Name, call.Arguments, approvals[i])
 				default:
@@ -329,7 +339,7 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 			}
 			out += "Error: " + errs[i].Error()
 		}
-		a.appendResult(s, turn, step, call.ID, sources[i], out, errs[i] != nil)
+		a.appendResult(s, turn, step, call.ID, sources[i], out, errs[i] != nil, images[i])
 	}
 }
 
@@ -343,8 +353,10 @@ func (a *App) helper(s *session, env tools.Env, approve func(context.Context, st
 	if effort == "" {
 		effort = "high"
 	}
-	list := slices.DeleteFunc(a.toolset(s), func(t llm.Tool) bool { return t.Name == subagentTool.Name || t.Name == "todo_write" })
-	return helper{client: ep.client, env: env, cwd: s.Cwd, approve: approve,
+	list := slices.DeleteFunc(a.toolset(s), func(t llm.Tool) bool {
+		return t.Name == subagentTool.Name || t.Name == askTool.Name || t.Name == "todo_write"
+	})
+	return helper{client: ep.client, env: env, cwd: s.Cwd, search: a.search, approve: approve,
 		request: llm.Request{Model: sel.Model, System: a.systemPrompt(s), Tools: list, Effort: effort, MaxTokens: ep.maxTokens()}}, nil
 }
 
