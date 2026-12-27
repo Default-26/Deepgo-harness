@@ -74,6 +74,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "open the URL with ?token=... printed by deepgo", http.StatusUnauthorized)
 		return
 	}
+	if s.local(w, r) {
+		return
+	}
 	switch {
 	case r.URL.Path == "/api/remote.mux":
 		s.stream(w, r)
@@ -123,6 +126,9 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request, p string) {
 	}
 	w.Header().Set("Content-Type", contentType(p))
 	w.Header().Set("Cache-Control", "no-cache")
+	if p == "index.html" {
+		data = bytes.Replace(data, []byte("</body>"), []byte(`<script src="/deepgo.js" defer></script></body>`), 1)
+	}
 	w.Write(data)
 }
 

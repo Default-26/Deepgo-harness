@@ -21,8 +21,6 @@ const (
 		"Reply with the summary only. Do not call tools."
 )
 
-func (a *App) maxTokens() int { return min(64000, a.window()/4) }
-
 func isCheckpoint(e Event) bool {
 	src, _ := e.Data["source"].(M)
 	return e.Type == "user/message" && src["kind"] == checkpointSource
@@ -37,7 +35,8 @@ func (a *App) full(s *session) bool {
 		}
 		if e.Type == "assistant/message" {
 			var u llm.Usage
-			return convert(e.Data["usage"], &u) == nil && u.TotalTokens > a.window()/100*compactAt
+			ep, err := a.endpoint(a.selection(s))
+			return err == nil && convert(e.Data["usage"], &u) == nil && u.TotalTokens > ep.window/100*compactAt
 		}
 	}
 	return false
@@ -63,18 +62,20 @@ func (a *App) compact(ctx context.Context, s *session, turn int) bool {
 	if len(shadowed) < 2 {
 		return false
 	}
+	sel := a.selection(s)
+	ep, err := a.endpoint(sel)
+	if err != nil {
+		return false
+	}
 	id := UUID()
 	start := a.append(s, "compaction/start", M{"compactionId": id, "turn": turn})
-	sel := a.selection(s)
-	key, _ := a.apiKey()
 	msgs := append(history(s), llm.Message{Role: "user", Blocks: []llm.Block{{Type: "text", Text: compactPrompt}}})
-	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: msgs, Tools: tools.Definitions(), Effort: "low", MaxTokens: min(16000, a.maxTokens())}
-	client := &llm.Client{BaseURL: a.cfg.BaseURL, APIKey: key}
+	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: msgs, Tools: tools.Definitions(), Effort: "low", MaxTokens: min(16000, ep.maxTokens())}
+	client := ep.client
 
 	a.mu.Unlock()
 	// If the conversation no longer fits, drop its oldest part and try again.
 	var res llm.Result
-	var err error
 	for range 4 {
 		res, err = client.Stream(ctx, req, func(map[string]any) {})
 		if err == nil || !llm.ContextExceeded(err) {

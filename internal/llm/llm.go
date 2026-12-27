@@ -1,4 +1,5 @@
-// Package llm is a streaming client for the DeepSeek Messages API.
+// Package llm is a streaming client for model APIs: the Messages format
+// (DeepSeek, Anthropic) and OpenAI-compatible chat completions.
 package llm
 
 import (
@@ -11,6 +12,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -70,8 +73,15 @@ type Result struct {
 	Finish string // stop, tool-calls, max-tokens
 }
 
+// API formats. The empty format is DeepSeek's Messages API.
+const (
+	OpenAI    = "openai"
+	Anthropic = "anthropic"
+)
+
 // Client talks to one endpoint.
 type Client struct {
+	Format  string
 	BaseURL string
 	APIKey  string
 	HTTP    *http.Client
@@ -160,7 +170,11 @@ func (c *Client) Stream(ctx context.Context, r Request, emit func(map[string]any
 		emit(chunk)
 	}
 	for try := 1; ; try++ {
-		res, err := c.once(ctx, r, wrapped)
+		once := c.once
+		if c.Format == OpenAI {
+			once = c.onceOpenAI
+		}
+		res, err := once(ctx, r, wrapped)
 		if err == nil || shown || try == attempts || ctx.Err() != nil {
 			return res, err
 		}
@@ -195,7 +209,11 @@ func (c *Client) once(ctx context.Context, r Request, emit func(map[string]any))
 	if r.System != "" {
 		body["system"] = r.System
 	}
-	if r.Effort == "off" {
+	// Other Messages providers reject DeepSeek's reasoning fields, and
+	// unsigned reasoning from another model.
+	if c.Format == Anthropic {
+		body["messages"] = wireMessages(signedOnly(r.Messages))
+	} else if r.Effort == "off" {
 		body["thinking"] = map[string]any{"type": "disabled"}
 	} else {
 		body["thinking"] = map[string]any{"type": "enabled"}
@@ -208,35 +226,118 @@ func (c *Client) once(ctx context.Context, r Request, emit func(map[string]any))
 		}
 		body["tools"] = tools
 	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return res, err
+	headers := map[string]string{"Anthropic-Version": "2023-06-01", "X-Api-Key": c.APIKey}
+	// Gateways expect a bearer token; Anthropic itself refuses both at once.
+	if u, err := url.Parse(c.BaseURL); err != nil || u.Hostname() != "api.anthropic.com" {
+		headers["Authorization"] = "Bearer " + c.APIKey
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.BaseURL, "/")+"/v1/messages", bytes.NewReader(raw))
-	if err != nil {
-		return res, err
+	target := strings.TrimSuffix(strings.TrimRight(c.BaseURL, "/"), "/v1") + "/v1/messages"
+	resp, err := c.post(ctx, target, headers, body)
+	var api *apiError
+	if errors.As(err, &api) && api.status == 400 && c.Format == Anthropic && strings.Contains(api.body, "max_tokens") && r.MaxTokens > 4096 {
+		body["max_tokens"] = 4096 // older models allow less output
+		resp, err = c.post(ctx, target, headers, body)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Anthropic-Version", "2023-06-01")
-	req.Header.Set("X-Api-Key", c.APIKey)
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
-	hc := c.HTTP
-	if hc == nil {
-		// A redirect could carry the key to another host.
-		hc = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	}
-	resp, err := hc.Do(req)
 	if err != nil {
 		return res, err
 	}
 	defer resp.Body.Close()
+	return parse(resp.Body, emit)
+}
+
+// post sends a JSON request and returns the response if it succeeded.
+func (c *Client) post(ctx context.Context, target string, headers map[string]string, body any) (*http.Response, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
 	if resp.StatusCode != 200 {
+		defer resp.Body.Close()
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
 		secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return res, &apiError{resp.StatusCode, strings.TrimSpace(string(msg)), min(time.Duration(max(secs, 0))*time.Second, time.Minute)}
+		return nil, &apiError{resp.StatusCode, strings.TrimSpace(string(msg)), min(time.Duration(max(secs, 0))*time.Second, time.Minute)}
 	}
-	return parse(resp.Body, emit)
+	return resp, nil
+}
+
+func (c *Client) client() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	// A redirect could carry the key to another host.
+	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// endpoint accepts a base URL with or without its version path.
+func endpoint(base string) string {
+	base = strings.TrimSuffix(strings.TrimRight(base, "/"), "/chat/completions")
+	if u, err := url.Parse(base); err == nil && u.Path == "" {
+		return base + "/v1"
+	}
+	return base
+}
+
+// Models lists the model ids an endpoint offers.
+func (c *Client) Models(ctx context.Context) ([]string, error) {
+	target := endpoint(c.BaseURL) + "/models"
+	if c.Format == Anthropic {
+		target = strings.TrimSuffix(strings.TrimRight(c.BaseURL, "/"), "/v1") + "/v1/models?limit=1000"
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
+	if err != nil {
+		return nil, err
+	}
+	if c.APIKey != "" {
+		if c.Format == Anthropic {
+			req.Header.Set("X-Api-Key", c.APIKey)
+			req.Header.Set("Anthropic-Version", "2023-06-01")
+		}
+		if req.URL.Hostname() != "api.anthropic.com" {
+			req.Header.Set("Authorization", "Bearer "+c.APIKey)
+		}
+	}
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("the model list request returned %s", resp.Status)
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("unexpected model list: %w", err)
+	}
+	var ids []string
+	for _, m := range out.Data {
+		ids = append(ids, m.ID)
+	}
+	return ids, nil
+}
+
+func signedOnly(msgs []Message) []Message {
+	out := slices.Clone(msgs)
+	for i := range out {
+		out[i].Blocks = slices.DeleteFunc(slices.Clone(out[i].Blocks), func(b Block) bool { return b.Type == "reasoning" && b.Signature == "" })
+	}
+	return out
 }
 
 type sseEvent struct {

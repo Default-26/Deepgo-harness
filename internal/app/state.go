@@ -111,6 +111,7 @@ type App struct {
 	approvals map[string]*approval
 	subs      map[*Sub]bool
 	storedKey string
+	providers []Provider
 }
 
 // Sub is one open stream. Send must not block.
@@ -136,7 +137,7 @@ func New(cfg Config) (*App, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.Dir, "sessions"), 0o700); err != nil {
 		return nil, err
 	}
-	for name, v := range map[string]any{"state.json": &a.saved, "credentials.json": &a.storedKey} {
+	for name, v := range map[string]any{"state.json": &a.saved, "credentials.json": &a.storedKey, "providers.json": &a.providers} {
 		data, err := os.ReadFile(filepath.Join(cfg.Dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -362,10 +363,10 @@ func (a *App) publishProjections(s *session) {
 }
 
 func (a *App) selection(s *session) Selection {
-	if sel, ok := a.saved.Selection[s.ID]; ok {
+	if sel, ok := a.saved.Selection[s.ID]; ok && a.knownProvider(sel.Provider) {
 		return sel
 	}
-	return Selection{Provider: "deepseek-official", Model: a.cfg.DefaultModel}
+	return a.defaultSelection()
 }
 
 func mode(s *session) string {

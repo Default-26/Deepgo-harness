@@ -22,13 +22,6 @@ const (
 	maxParallel   = 8
 )
 
-func (a *App) window() int {
-	if a.cfg.ContextWindow > 0 {
-		return a.cfg.ContextWindow
-	}
-	return defaultWindow
-}
-
 // APIKey returns the key in use and where it came from.
 func (a *App) apiKey() (key, source string) {
 	if a.cfg.APIKey != "" {
@@ -190,13 +183,13 @@ func (a *App) step(ctx context.Context, s *session, turn, step int) (done bool, 
 	if effort == "" {
 		effort = "high"
 	}
-	key, _ := a.apiKey()
-	if key == "" {
-		return false, errors.New("no DeepSeek API key: set DEEPSEEK_API_KEY or add one in Settings")
+	ep, err := a.endpoint(sel)
+	if err != nil {
+		return false, err
 	}
-	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: history(s), Tools: tools.Definitions(), Effort: effort, MaxTokens: a.maxTokens()}
+	req := llm.Request{Model: sel.Model, System: a.systemPrompt(s), Messages: history(s), Tools: tools.Definitions(), Effort: effort, MaxTokens: ep.maxTokens()}
 	a.logHeader(s, M{"config": M{"provider": sel.Provider, "model": sel.Model, "reasoningEffort": effort, "maxTokens": req.MaxTokens}, "tools": req.Tools})
-	a.append(s, "request/context", M{"provider": sel.Provider, "model": sel.Model, "contextWindow": a.window(), "systemPromptUpdate": "in-history"})
+	a.append(s, "request/context", M{"provider": sel.Provider, "model": sel.Model, "contextWindow": ep.window, "systemPromptUpdate": "in-history"})
 
 	s.revision = 0
 	attempt := fmt.Sprintf("%s:%d", s.ID, len(s.events))
@@ -215,7 +208,7 @@ func (a *App) step(ctx context.Context, s *session, turn, step int) (done bool, 
 		index++
 		s.attempt["nextIndex"], s.attempt["stream"] = index, log.list
 	}
-	client := &llm.Client{BaseURL: a.cfg.BaseURL, APIKey: key}
+	client := ep.client
 	a.mu.Unlock()
 	res, err := client.Stream(ctx, req, emit)
 	a.mu.Lock()

@@ -102,13 +102,17 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		sel := Selection{Provider: r.Provider, Model: r.Model, Effort: r.Effort}
-		if sel.Provider != "deepseek-official" || sel.Model == "" {
-			return nil, errors.New("only the DeepSeek provider is supported")
+		if !a.knownProvider(sel.Provider) || sel.Model == "" {
+			return nil, errors.New("unknown provider or model")
 		}
 		a.saved.Selection[s.ID] = sel
 		a.save()
 		a.publishProjections(s)
 		return M{"selected": sel}, nil
+	case "models/catalog":
+		return a.catalog(), nil
+	case "llm/listProviders":
+		return a.providerNames(), nil
 	case "commands/list":
 		return []M{{"definitionId": "deepgo/permission", "name": "permission", "description": "Set the permission preset",
 			"input": M{"hint": "read-only | workspace-write | danger-full-access"}}}, nil

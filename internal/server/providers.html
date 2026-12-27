@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APIs</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px system-ui, sans-serif; margin: 0; padding: 20px; background: Canvas; color: CanvasText; }
+  h2 { margin: 0 0 4px; font-size: 17px; }
+  p { margin: 0 0 16px; opacity: .65; }
+  ul { list-style: none; padding: 0; margin: 0 0 18px; }
+  li { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #8884; }
+  li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  label { display: block; margin: 10px 0 3px; font-weight: 600; }
+  input, select, textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 7px 9px; border: 1px solid #8886;
+    border-radius: 7px; background: transparent; color: inherit; }
+  select option { background: Canvas; color: CanvasText; }
+  textarea { min-height: 84px; font-family: ui-monospace, monospace; font-size: 12px; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid #8886; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  #status { margin-top: 10px; min-height: 1.4em; }
+</style>
+<h2>Model APIs</h2>
+<p>Add any OpenAI-compatible or Anthropic-compatible service. Keys stay on this computer.</p>
+<ul id="list"></ul>
+<form id="form" autocomplete="off">
+  <label for="preset">Service</label>
+  <select id="preset"></select>
+  <label for="name">Name</label>
+  <input id="name">
+  <label for="format">API format</label>
+  <select id="format"><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic-compatible</option></select>
+  <label for="baseURL">Base URL</label>
+  <input id="baseURL" required placeholder="https://example.com/v1">
+  <label for="apiKey">API key</label>
+  <input id="apiKey" type="password">
+  <label for="models">Models (one per line)</label>
+  <textarea id="models"></textarea>
+  <label for="contextWindow">Context window in tokens (optional)</label>
+  <input id="contextWindow" type="number" min="1000" placeholder="128000">
+  <div class="row">
+    <button type="button" id="fetch">Get model list</button>
+    <button class="primary">Save</button>
+    <button type="button" id="new">Clear</button>
+  </div>
+  <div id="status" role="status"></div>
+</form>
+<script src="/providers.js"></script>
+</html>

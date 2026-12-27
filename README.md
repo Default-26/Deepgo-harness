@@ -19,6 +19,7 @@ The DeepSeek Harness web UI, with the back end rewritten in Go.</p>
 - **Starts in milliseconds.** No runtime to boot.
 - **Small.** One ~20 MB binary, web UI included.
 - **Easy to install.** No Node.js, no `npm install`.
+- **Any model API.** DeepSeek, or any OpenAI- or Anthropic-compatible address.
 - **Familiar.** The same interface as DeepSeek Harness.
 - **Readable.** About 3,800 lines of Go.
 
@@ -82,6 +83,21 @@ The browser opens on a tokenised `127.0.0.1` URL. Flags: `-port`, `-data`
 (default `~/.deepgo`), `-workspace`, `-model`, `-max-steps`, `-context-window`,
 `-browser`, `-no-open`.
 `DEEPSEEK_BASE_URL` points at another Messages-compatible endpoint.
+
+## Use any API
+
+Press **APIs**, then pick a preset (OpenAI, Anthropic, OpenRouter, Google Gemini,
+Groq, Mistral, xAI, Ollama, LM Studio) or **Custom**. Enter the base URL and key,
+press the button that fetches the model list (or type the model names), and save.
+The models then appear in the model picker.
+
+- The API must be OpenAI-compatible (`/chat/completions`) or Anthropic-compatible
+  (`/messages`). Other formats do not work.
+- The agent's tools need a model that supports tool calling.
+- Keys are stored unencrypted in `~/.deepgo/providers.json` (mode 600 on Linux
+  and macOS). Your conversation and the files the agent reads are sent to the
+  address you enter, so only add services you trust.
+- This has been tested with a mock server, not with the listed services.
 
 ## What works
 
