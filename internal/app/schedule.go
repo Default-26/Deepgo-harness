@@ -16,12 +16,36 @@ const maxSchedules = 20
 
 // Schedule is a message sent to a session later, while DeepGo is running.
 type Schedule struct {
+	Timing
 	ID      string `json:"id"`
-	Session string `json:"sessionId"`
+	Title   string `json:"title,omitempty"`
 	Prompt  string `json:"prompt"`
-	Every   int    `json:"everyMinutes,omitempty"` // 0: once
-	Next    int64  `json:"next"`                   // Unix milliseconds
+	Target  string `json:"target,omitempty"` // session, new_once or new
+	Session string `json:"sessionId,omitempty"`
+	Cwd     string `json:"cwd,omitempty"`
+	Next    int64  `json:"next"` // Unix milliseconds
+	Paused  bool   `json:"paused,omitempty"`
+	Ended   bool   `json:"ended,omitempty"`
+	Created int64  `json:"createdAt,omitempty"`
+	Updated int64  `json:"updatedAt,omitempty"`
+	// Deliveries are the latest runs, oldest first.
+	Deliveries []Delivery `json:"deliveries,omitempty"`
+	Pruned     bool       `json:"pruned,omitempty"`
+	OldEvery   int        `json:"everyMinutes,omitempty"` // earlier format
 }
+
+type Delivery struct {
+	ScheduledAt string `json:"scheduledAt"`
+	DeliveredAt string `json:"deliveredAt"`
+	MessageID   string `json:"messageId"`
+	Session     string `json:"targetSessionId"`
+	Prompt      string `json:"prompt,omitempty"`
+}
+
+const (
+	keptDeliveries     = 50
+	newSessionInterval = 300 // seconds between runs that each open a session
+)
 
 var scheduleTools = []llm.Tool{
 	{Name: "schedule_create", Description: "Send yourself a prompt later or repeatedly in this conversation. Runs only while DeepGo is open.",
@@ -69,10 +93,15 @@ func (a *App) scheduleTool(ctx context.Context, s *session, name, raw string, ap
 		if len(a.saved.Schedules) >= maxSchedules {
 			return "", errors.New("there are too many schedules; delete one")
 		}
-		x := &Schedule{ID: "sch-" + UUID()[:8], Session: s.ID, Prompt: in.Prompt, Every: int(in.Every),
-			Next: now() + int64(in.In*float64(time.Minute/time.Millisecond))}
+		x := &Schedule{ID: "sch-" + UUID()[:8], Target: "session", Session: s.ID, Prompt: in.Prompt, Title: clip(in.Prompt, 60),
+			Next: now() + int64(in.In*float64(time.Minute/time.Millisecond)), Created: now(), Updated: now()}
+		if in.Every > 0 {
+			x.Timing = Timing{Kind: "every", EverySeconds: int64(in.Every * 60)}
+		} else {
+			x.Timing = Timing{Kind: "after", AfterSeconds: int64(in.In * 60)}
+		}
 		a.saved.Schedules = append(a.saved.Schedules, x)
-		a.save()
+		a.changedSchedules()
 		return "Scheduled " + x.ID, nil
 	case "schedule_delete":
 		n := len(a.saved.Schedules)
@@ -80,13 +109,17 @@ func (a *App) scheduleTool(ctx context.Context, s *session, name, raw string, ap
 		if len(a.saved.Schedules) == n {
 			return "", errors.New("no schedule " + in.ID)
 		}
-		a.save()
+		a.changedSchedules()
 		return "Deleted " + in.ID, nil
 	}
 	var b strings.Builder
 	for _, x := range a.saved.Schedules {
-		if x.Session == s.ID {
-			fmt.Fprintf(&b, "%s: next %s, every %d min: %s\n", x.ID, time.UnixMilli(x.Next).Format(time.DateTime), x.Every, x.Prompt)
+		if x.Session == s.ID && !x.Ended {
+			state := "next " + time.UnixMilli(x.Next).Format(time.DateTime)
+			if x.Paused {
+				state = "paused"
+			}
+			fmt.Fprintf(&b, "%s: %s, %s: %s\n", x.ID, x.Kind, state, x.Prompt)
 		}
 	}
 	if b.Len() == 0 {
@@ -95,32 +128,88 @@ func (a *App) scheduleTool(ctx context.Context, s *session, name, raw string, ap
 	return b.String(), nil
 }
 
+func (a *App) changedSchedules() {
+	a.save()
+	a.publish("$events", "", M{"type": "emit", "event": "schedule/changed", "args": []any{}})
+}
+
+// upgrade fills in what schedules saved by an earlier version lack.
+func (x *Schedule) upgrade() {
+	if x.Kind != "" {
+		return
+	}
+	x.Target, x.Title = "session", clip(x.Prompt, 60)
+	x.Kind, x.AfterSeconds = "after", 60
+	if x.OldEvery > 0 {
+		x.Timing, x.OldEvery = Timing{Kind: "every", EverySeconds: int64(x.OldEvery) * 60}, 0
+	}
+}
+
+func rfc(ms int64) string { return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z") }
+
+// deliver sends the prompt once. It reports false when the session is busy and
+// the run should be tried again. Callers hold mu.
+func (a *App) deliver(x *Schedule, due int64) bool {
+	var s *session
+	if x.Target != "new" && x.Session != "" {
+		s = a.sessions[x.Session]
+		if s == nil || slices.Contains(a.saved.Archived, x.Session) {
+			x.Ended = true
+			return true
+		}
+		if len(s.queue["next-turn"]) > 0 {
+			return false
+		}
+	} else {
+		out, err := a.create(params{Cwd: x.Cwd})
+		if err != nil {
+			x.Ended = true
+			return true
+		}
+		id, _ := out.(M)["sessionId"].(string)
+		if s = a.sessions[id]; s == nil {
+			x.Ended = true
+			return true
+		}
+		if x.Target == "new_once" {
+			x.Session = s.ID
+		}
+	}
+	id := UUID()
+	a.splice(s, "next-turn", []M{{"role": "user", "id": id, "source": M{"kind": "user"},
+		"content": []M{{"type": "text", "text": "Scheduled task: " + x.Prompt}}}}, 0)
+	a.start(s)
+	x.Deliveries = append(x.Deliveries, Delivery{ScheduledAt: rfc(due), DeliveredAt: rfc(now()), MessageID: id, Session: s.ID, Prompt: x.Prompt})
+	if n := len(x.Deliveries) - keptDeliveries; n > 0 {
+		x.Deliveries, x.Pruned = x.Deliveries[n:], true
+	}
+	return true
+}
+
 // runDue sends the prompts whose time has come. Callers hold mu.
 func (a *App) runDue(at int64) {
 	changed := false
-	a.saved.Schedules = slices.DeleteFunc(a.saved.Schedules, func(x *Schedule) bool {
-		if x.Next > at {
-			return false
+	for _, x := range a.saved.Schedules {
+		x.upgrade()
+		if x.Ended || x.Paused || x.Next > at || !a.deliver(x, x.Next) {
+			continue
 		}
 		changed = true
-		s := a.sessions[x.Session]
-		if s == nil || slices.Contains(a.saved.Archived, x.Session) {
-			return true
+		// Runs missed while closed are not piled up.
+		switch x.Kind {
+		case "after", "at":
+			x.Ended = true
+		default:
+			next, err := nextRun(x.Timing, time.UnixMilli(at))
+			if err != nil {
+				x.Ended = true
+				continue
+			}
+			x.Next = next.UnixMilli()
 		}
-		// Runs missed while closed, or behind a busy turn, are not piled up.
-		if len(s.queue["next-turn"]) == 0 {
-			a.splice(s, "next-turn", []M{{"role": "user", "id": UUID(), "source": M{"kind": "user"},
-				"content": []M{{"type": "text", "text": "Scheduled task: " + x.Prompt}}}}, 0)
-			a.start(s)
-		}
-		if x.Every == 0 {
-			return true
-		}
-		x.Next = at + int64(x.Every)*60_000
-		return false
-	})
+	}
 	if changed {
-		a.save()
+		a.changedSchedules()
 	}
 }
 

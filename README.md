@@ -119,7 +119,7 @@ The models then appear in the model picker.
 | Interactive shells | background commands the model can type into |
 | `/plan` | read-only until you approve the plan |
 | `/goal <text>` | keeps working until done (at most 20 rounds); the bar above the message box pauses, edits or clears it |
-| Scheduled prompts | ask the agent; they run only while DeepGo is open |
+| Scheduled prompts | ask the agent, or use the **Automation tasks** page; they run only while DeepGo is open |
 | `/compact`, `/save` | summarise; write the conversation to a Markdown file |
 | Fork | the branch button under a reply |
 
@@ -156,7 +156,7 @@ Neighbouring `read`, `glob` and `grep` calls run in parallel.
 ## What does not work yet
 
 The UI is the full original one, so it shows controls that DeepGo does not back:
-plugins, the Automation tasks page, the subagent panel,
+plugins, the subagent panel,
 feedback, remote connection, and the settings pages. Using them does
 nothing or returns "not supported by DeepGo yet".
 

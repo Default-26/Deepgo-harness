@@ -29,7 +29,7 @@
     bar.querySelector('button').before(button);
     bar.querySelector('.grip').style.right = '200px';
   } else {
-    button.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;padding:6px 14px;border-radius:16px;border:1px solid #8886;background:Canvas;color:CanvasText;font:600 12px system-ui,sans-serif;cursor:pointer';
+    button.style.cssText = 'position:fixed;left:150px;bottom:12px;z-index:2147483000;padding:6px 14px;border-radius:16px;border:1px solid #8886;background:Canvas;color:CanvasText;font:600 12px system-ui,sans-serif;cursor:pointer';
     document.documentElement.append(button);
   }
 })();

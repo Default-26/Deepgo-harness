@@ -163,7 +163,7 @@ func TestSchedule(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if left != 1 || len(*seen) == 0 || !strings.Contains((*seen)[0], "Scheduled task: once") {
+	if left != 2 || len(*seen) == 0 || !strings.Contains((*seen)[0], "Scheduled task: once") {
 		t.Fatal(left, *seen)
 	}
 }
@@ -205,5 +205,38 @@ func TestGoalBar(t *testing.T) {
 	}
 	if err := call("goals/clear", 3); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTiming(t *testing.T) {
+	from := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC) // a Monday
+	for _, c := range []struct{ in, want string }{
+		{`{"kind":"daily","daily":{"time":"09:00","time_zone":"UTC"}}`, "2026-12-29T09:00:00Z"},
+		{`{"kind":"daily","daily":{"time":"13:30","time_zone":"Asia/Tehran"}}`, "2026-12-29T10:00:00Z"},
+		{`{"kind":"weekly","weekly":{"time":"09:00","time_zone":"UTC","weekdays":[5,1]}}`, "2027-01-01T09:00:00Z"},
+		{`{"kind":"cron","cron":{"expression":"*/15 10-11 * * *","time_zone":"UTC"}}`, "2026-12-28T10:15:00Z"},
+		{`{"kind":"cron","cron":{"expression":"0 0 1 * 0","time_zone":"UTC"}}`, "2027-01-01T00:00:00Z"},
+		{`{"kind":"at","at":{"date":"2027-01-02","time":"08:00","time_zone":"UTC"}}`, "2027-01-02T08:00:00Z"},
+		{`{"kind":"rrule","rrule":"DTSTART;TZID=Asia/Tehran:20261228T150000\nRRULE:FREQ=DAILY;INTERVAL=1;BYHOUR=15;BYMINUTE=0"}`, "2026-12-28T11:30:00Z"},
+		{`{"kind":"rrule","rrule":"DTSTART;TZID=UTC:20261201T080000\nRRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31,-1;BYSETPOS=1"}`, "2026-12-31T08:00:00Z"},
+		{`{"kind":"rrule","rrule":"DTSTART;TZID=UTC:20200101T000000\nRRULE:FREQ=DAILY;COUNT=1"}`, ""},
+		{`{"kind":"rrule","rrule":"DTSTART;TZID=UTC:20261228T000000\nRRULE:FREQ=SECONDLY"}`, ""},
+		{`{"kind":"every","every_seconds":90}`, "2026-12-28T10:01:30Z"},
+		{`{"kind":"cron","cron":{"expression":"61 * * * *","time_zone":"UTC"}}`, ""},
+		{`{"kind":"cron","cron":{"expression":"0 0 30 2 *","time_zone":"UTC"}}`, ""},
+		{`{"kind":"at","at":"2020-01-01T00:00:00Z"}`, ""},
+	} {
+		var in timingInput
+		if err := json.Unmarshal([]byte(c.in), &in); err != nil {
+			t.Fatal(err)
+		}
+		_, next, err := parseTiming(in, from)
+		got := ""
+		if err == nil {
+			got = next.UTC().Format(time.RFC3339)
+		}
+		if got != c.want {
+			t.Error(c.in, got, err)
+		}
 	}
 }

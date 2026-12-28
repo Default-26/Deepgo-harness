@@ -443,3 +443,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## github.com/creack/pty and github.com/teambition/rrule-go
+
+MIT License. Copyright (c) 2011 Keith Rarick (pty) and the rrule-go authors.
+The licence texts are in the module sources.
