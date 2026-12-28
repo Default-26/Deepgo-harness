@@ -1,6 +1,14 @@
 # Contributors
 
-- [@Default-26](https://github.com/Default-26): project owner
-- Claude (Anthropic): Go back end and docs
+Thank you to everyone whose work and projects help make DeepGo possible.
 
-The web UI comes from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and its contributors.
+## Project
+
+- [@Default-26](https://github.com/Default-26) — project owner
+- Claude (Anthropic) — Go backend and documentation
+
+## Upstream project
+
+DeepGo's web interface is based on
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and the
+work of its contributors. See the upstream project for its contributor list.
