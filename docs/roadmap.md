@@ -14,10 +14,11 @@ schedule.
 | Agent interaction | Streaming chat, reasoning, approval prompts, permission presets, questions, plan mode, and goals |
 | Context handling | Manual `/compact` and automatic summarization near 80% of the context window |
 | Delegation | Foreground and background subagents |
-| Attachments and search | Image and text attachments; web search through Tavily, Brave, or SearXNG |
+| Attachments and search | Image, text, PDF, and Office (read-only) attachments; web search through Tavily, Brave, or SearXNG |
 | Terminal access | Terminal panel and interactive shell jobs |
 | Scheduling | Scheduled prompts while DeepGo is open |
 | MCP resources | List and read MCP resources |
+| Code tools | Language server queries and git worktrees |
 
 ## Planned
 
@@ -27,10 +28,8 @@ The following gaps are known; their order does not indicate a delivery date:
    **APIs & MCP**).
 2. A subagent panel for viewing and managing subagent activity.
 3. Agent teams and direct messaging between agents.
-4. Worktree and language-server tools. Git worktrees can currently be managed
-   through the shell.
-5. Office document features, including `present`.
-6. MCP OAuth, PDF and other binary attachments, and WebP image support.
+4. Writing Office documents, and `present`.
+5. MCP OAuth.
 
 ## Out of scope or dependent on external services
 

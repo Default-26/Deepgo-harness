@@ -448,3 +448,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 MIT License. Copyright (c) 2011 Keith Rarick (pty) and the rrule-go authors.
 The licence texts are in the module sources.
+
+## github.com/ledongthuc/pdf, golang.org/x/image and golang.org/x/text
+
+BSD 3-Clause licences; the texts are in the module sources.

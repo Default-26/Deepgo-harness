@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	_ "golang.org/x/image/webp"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -31,7 +32,7 @@ const (
 	maxRecentImages = 20 // older pictures are not sent again
 )
 
-var mediaTypes = []string{"image/png", "image/jpeg", "image/gif"}
+var mediaTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
 var attachmentID = regexp.MustCompile(`^sha256-[0-9a-f]{64}$`)
 
@@ -48,7 +49,7 @@ func (a *App) saveImage(data []byte, name string) (M, error) {
 	kind := http.DetectContentType(data)
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || !slices.Contains(mediaTypes, kind) {
-		return nil, errors.New("only PNG, JPEG and GIF images are supported")
+		return nil, errors.New("only PNG, JPEG, GIF and WebP images are supported")
 	}
 	if cfg.Width > maxImageSide || cfg.Height > maxImageSide || cfg.Width*cfg.Height > maxImagePixels {
 		return nil, errors.New("the image has too many pixels")
@@ -111,7 +112,7 @@ func imagePath(raw string) string {
 }
 
 func isImage(raw string) bool {
-	return slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif"}, strings.ToLower(filepath.Ext(imagePath(raw))))
+	return slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif", ".webp"}, strings.ToLower(filepath.Ext(imagePath(raw))))
 }
 
 // readImage lets the model look at a picture file.

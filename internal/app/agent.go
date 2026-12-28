@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"deepgo/internal/document"
 	"deepgo/internal/llm"
 	"deepgo/internal/tools"
 )
@@ -72,6 +73,7 @@ func (a *App) toolset(s *session) []llm.Tool {
 	list := append(tools.Definitions(), subagentTool, agentOutputTool, agentStopTool, askTool, searchSessionsTool)
 	list = append(list, goalTools...)
 	list = append(list, scheduleTools...)
+	list = append(list, worktreeTool, lspTool)
 	if _, planning := a.saved.Plans[s.ID]; planning {
 		list = append(list, exitPlanTool)
 	}
@@ -353,6 +355,12 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 					outs[i], errs[i] = webSearch(ctx, search, call.Arguments)
 				case call.Name == "read" && isImage(call.Arguments):
 					outs[i], images[i], errs[i] = a.readImage(envs[i], call.Arguments)
+				case call.Name == "read" && document.Is(imagePath(call.Arguments)):
+					outs[i], errs[i] = readDocument(envs[i], call.Arguments)
+				case call.Name == worktreeTool.Name:
+					outs[i], errs[i] = worktree(ctx, envs[i], approvals[i], call.Arguments)
+				case call.Name == lspTool.Name:
+					outs[i], errs[i] = codeIntel(ctx, envs[i], approvals[i], call.Arguments)
 				case strings.HasPrefix(call.Name, "mcp__"):
 					outs[i], errs[i] = a.callMCP(ctx, call.Name, call.Arguments, approvals[i])
 				default:

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"unicode/utf8"
 
+	"deepgo/internal/document"
 	"deepgo/internal/llm"
 )
 
@@ -31,8 +32,16 @@ func (a *App) Upload(sessionID, name string, isImage bool, data []byte) (any, er
 			return nil, err
 		}
 	} else {
+		if document.Is(name) {
+			text, err := document.Text(name, data)
+			if err != nil {
+				return nil, err
+			}
+			// What the model gets is the extracted text.
+			data = []byte(clip(text, maxTextFile/4))
+		}
 		if len(data) > maxTextFile || !utf8.Valid(data) {
-			return nil, errors.New("only text files up to 200 KB can be attached")
+			return nil, errors.New("only text, PDF and Office files can be attached, text up to 200 KB")
 		}
 		sum := sha256.Sum256(data)
 		id := "sha256-" + hex.EncodeToString(sum[:])

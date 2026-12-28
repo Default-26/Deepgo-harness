@@ -10,6 +10,8 @@ keeping its lightweight, single-binary design.
 - Added MCP servers over stdio and HTTP, skills, and foreground or background
   subagents.
 - Added user questions, image and text attachments, and web search.
+- Added reading of PDF, Word, Excel, and PowerPoint files, and WebP images.
+- Added language server and git worktree tools.
 - Added `/plan`, `/goal`, `/save`, session forking, scheduled prompts, and
   interactive shell jobs.
 - Added a terminal panel, including ConPTY support on Windows.
