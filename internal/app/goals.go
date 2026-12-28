@@ -19,6 +19,10 @@ type Goal struct {
 	Objective string `json:"objective"`
 	Status    string `json:"status"` // active, paused, complete, blocked
 	Rounds    int    `json:"rounds"`
+	ID        string `json:"id"`
+	Revision  int    `json:"revision"`
+	Created   int64  `json:"createdAt"`
+	Updated   int64  `json:"updatedAt"`
 }
 
 var goalTools = []llm.Tool{
@@ -41,9 +45,15 @@ func (a *App) setGoal(id string, g *Goal) {
 	if g == nil {
 		delete(a.saved.Goals, id)
 	} else {
+		if g.ID == "" {
+			g.ID, g.Revision, g.Created, g.Updated = UUID(), 1, now(), now()
+		}
 		a.saved.Goals[id] = g
 	}
 	a.save()
+	if s := a.sessions[id]; s != nil {
+		a.noteGoal(s)
+	}
 }
 
 // goalTool is called with mu held.
@@ -68,7 +78,7 @@ func (a *App) goalTool(s *session, name, raw string) (string, error) {
 			return "", errors.New("there is no goal to update, or the status is unknown")
 		}
 		g.Status = in.Status
-		a.save()
+		a.touchGoal(s, g)
 		return "Goal marked " + in.Status + ".", nil
 	}
 	if g == nil {
@@ -86,11 +96,12 @@ func (a *App) continueGoal(s *session, reason M) {
 	// A stopped or failed turn must not restart by itself.
 	if reason["kind"] != "completed" || g.Rounds >= maxGoalRounds {
 		g.Status = "paused"
-		a.save()
+		a.touchGoal(s, g)
 		return
 	}
 	g.Rounds++
 	a.save()
+	a.publishProjections(s)
 	a.splice(s, "next-turn", []M{{"role": "user", "id": UUID(), "source": M{"kind": "goal"},
 		"content": []M{{"type": "text", "text": "Continue working toward the goal: " + g.Objective +
 			"\nWhen it is done and verified, call update_goal with complete; if you cannot go on, with blocked."}}}}, 0)

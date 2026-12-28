@@ -35,7 +35,7 @@ source (its packages and tool registrations).
 | # | Feature | Note |
 |---|---|---|
 | 1 | Settings pages of the UI | settings are in the APIs & MCP panel today |
-| 2 | Automation tasks page, subagent panel, goal banner | the features work; these views are not backed |
+| 2 | Automation tasks page, subagent panel | the features work; these views are not backed |
 | 3 | Agent teams and messages between agents | |
 | 4 | Worktree and language server tools | the shell can run `git worktree` |
 | 5 | Office documents, `present` | |

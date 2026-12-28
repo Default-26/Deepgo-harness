@@ -59,6 +59,12 @@ var ErrUnsupported = errors.New("not supported by DeepGo yet")
 
 // Call serves one remote procedure call.
 func (a *App) Call(method string, raw json.RawMessage) (any, error) {
+	// The goal bar sends its own argument shape.
+	if strings.HasPrefix(method, "goals/") {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.goalCall(method, raw)
+	}
 	var in args
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &in); err != nil {
@@ -122,6 +128,20 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		a.save()
 		a.publishProjections(s)
 		return M{"selected": sel}, nil
+	case "session/projections":
+		var q struct {
+			Request struct {
+				SessionID string `json:"sessionId"`
+			} `json:"request"`
+		}
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, err
+		}
+		s, err := a.find(q.Request.SessionID)
+		if err != nil {
+			return nil, nil // absent
+		}
+		return M{"asOfSeq": len(s.events) - 1, "values": a.projections(s)}, nil
 	case "models/catalog":
 		return a.catalog(), nil
 	case "llm/listProviders":

@@ -6,6 +6,7 @@ New since v0.2.0:
 - Questions to the user, images and attachments, web search
 - `/plan`, `/goal`, `/save`, session fork, scheduled prompts, interactive shells
 - A working terminal panel (ConPTY on Windows)
+- The goal bar: pause, resume, edit and clear a goal
 
 - One binary for Linux, macOS and Windows (amd64 and arm64)
 - Windows: a borderless app window (WebView2)

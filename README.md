@@ -118,7 +118,7 @@ The models then appear in the model picker.
 | Terminal panel | right sidebar, **New terminal** (Windows 10 1809 or newer) |
 | Interactive shells | background commands the model can type into |
 | `/plan` | read-only until you approve the plan |
-| `/goal <text>` | keeps working until done (at most 20 rounds); `/goal off` |
+| `/goal <text>` | keeps working until done (at most 20 rounds); the bar above the message box pauses, edits or clears it |
 | Scheduled prompts | ask the agent; they run only while DeepGo is open |
 | `/compact`, `/save` | summarise; write the conversation to a Markdown file |
 | Fork | the branch button under a reply |

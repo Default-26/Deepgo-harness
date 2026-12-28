@@ -167,3 +167,43 @@ func TestSchedule(t *testing.T) {
 		t.Fatal(left, *seen)
 	}
 }
+
+func TestGoalBar(t *testing.T) {
+	a, err := New(Config{Dir: t.TempDir(), UserHome: t.TempDir(), MaxSteps: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	out, err := a.create(params{Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := out.(M)["sessionId"].(string)
+	a.mu.Lock()
+	a.setGoal(id, &Goal{Objective: "one", Status: "active"})
+	g := *a.saved.Goals[id]
+	a.mu.Unlock()
+	call := func(method string, revision int) error {
+		raw, _ := json.Marshal(M{"sessionId": id, "ref": M{"id": g.ID, "revision": revision}, "request": M{"objective": "two"}})
+		_, err := a.Call(method, raw)
+		return err
+	}
+	if err := call("goals/pause", 1); err != nil {
+		t.Fatal(err)
+	}
+	if call("goals/edit", 1) == nil {
+		t.Fatal("a stale change was accepted")
+	}
+	if err := call("goals/edit", 2); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	got := *a.saved.Goals[id]
+	a.mu.Unlock()
+	if got.Status != "paused" || got.Objective != "two" {
+		t.Fatal(got)
+	}
+	if err := call("goals/clear", 3); err != nil {
+		t.Fatal(err)
+	}
+}

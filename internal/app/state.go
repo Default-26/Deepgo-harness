@@ -460,7 +460,7 @@ func (a *App) projections(s *session) M {
 		"sessionListMetadata":   M{"blank": blank, "lastPromptAt": lastPrompt},
 		"tokenUsage": M{"uncachedInputTokens": usage.InputTokens, "outputTokens": usage.OutputTokens,
 			"cacheReadTokens": usage.CacheReadTokens, "cacheWriteTokens": 0},
-		"goal":             nil,
+		"goal":             goalProjection(a.saved.Goals[s.ID]),
 		"todos":            todos,
 		"workingDirectory": s.Cwd,
 		"modelSelection":   M{"lastUsed": lastUsed, "next": sel},
