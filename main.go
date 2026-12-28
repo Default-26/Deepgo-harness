@@ -24,6 +24,7 @@ import (
 	"deepgo/internal/app"
 	"deepgo/internal/llm"
 	"deepgo/internal/server"
+	"deepgo/internal/term"
 )
 
 func main() {
@@ -77,7 +78,8 @@ func main() {
 	addr = ln.Addr().String()
 	url := "http://" + addr + "/?token=" + token
 	fmt.Println("deepgo is listening on", url)
-	srv := &http.Server{Handler: &server.Server{App: a, Token: token, Addr: addr}, ReadHeaderTimeout: 10 * time.Second}
+	terminals := term.New()
+	srv := &http.Server{Handler: &server.Server{App: a, Token: token, Addr: addr, Terminals: terminals}, ReadHeaderTimeout: 10 * time.Second}
 	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	go func() {
@@ -101,6 +103,7 @@ func main() {
 	if !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)
 	}
+	terminals.Shutdown()
 	a.Close() // background jobs run in their own process groups
 }
 

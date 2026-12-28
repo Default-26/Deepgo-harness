@@ -5,6 +5,7 @@ New since v0.2.0:
 - MCP servers (stdio and HTTP), skills, subagents and `/compact`
 - Questions to the user, images and attachments, web search
 - `/plan`, `/goal`, `/save`, session fork, scheduled prompts, interactive shells
+- A working terminal panel (ConPTY on Windows)
 
 - One binary for Linux, macOS and Windows (amd64 and arm64)
 - Windows: a borderless app window (WebView2)

@@ -25,6 +25,7 @@ source (its packages and tool registrations).
 | Plan mode | `exit_plan_mode` |
 | Goals | `create_goal`, `get_goal`, `update_goal` |
 | Interactive shells (pipes, no full terminal) | `job_input` |
+| Terminal panel (PTY, ConPTY on Windows) | |
 | Scheduled prompts, while the app is open | `schedule_*` |
 | Session fork, export, search | `session_search` |
 | MCP resources | `list_mcp_resources`, `read_mcp_resource` |
@@ -34,12 +35,11 @@ source (its packages and tool registrations).
 | # | Feature | Note |
 |---|---|---|
 | 1 | Settings pages of the UI | settings are in the APIs & MCP panel today |
-| 2 | Terminal panel | needs a pseudo-terminal, ConPTY on Windows |
-| 3 | Automation tasks page, subagent panel, goal banner | the features work; these views are not backed |
-| 4 | Agent teams and messages between agents | |
-| 5 | Worktree and language server tools | the shell can run `git worktree` |
-| 6 | Office documents, `present` | |
-| 7 | MCP OAuth, PDF and binary attachments, WebP images | |
+| 2 | Automation tasks page, subagent panel, goal banner | the features work; these views are not backed |
+| 3 | Agent teams and messages between agents | |
+| 4 | Worktree and language server tools | the shell can run `git worktree` |
+| 5 | Office documents, `present` | |
+| 6 | MCP OAuth, PDF and binary attachments, WebP images | |
 
 ## Larger or unlikely
 

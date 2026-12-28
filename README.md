@@ -115,6 +115,7 @@ The models then appear in the model picker.
 | Questions to you | the model asks with a card in the chat |
 | Images and text files | paste or attach them; the model can also open image files |
 | Web search | choose Tavily, Brave or SearXNG in the panel |
+| Terminal panel | right sidebar, **New terminal** (Windows 10 1809 or newer) |
 | Interactive shells | background commands the model can type into |
 | `/plan` | read-only until you approve the plan |
 | `/goal <text>` | keeps working until done (at most 20 rounds); `/goal off` |
@@ -155,7 +156,7 @@ Neighbouring `read`, `glob` and `grep` calls run in parallel.
 ## What does not work yet
 
 The UI is the full original one, so it shows controls that DeepGo does not back:
-plugins, the Automation tasks page, the subagent panel, terminal panel,
+plugins, the Automation tasks page, the subagent panel,
 feedback, remote connection, and the settings pages. Using them does
 nothing or returns "not supported by DeepGo yet".
 

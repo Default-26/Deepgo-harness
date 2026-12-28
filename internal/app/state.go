@@ -552,3 +552,14 @@ func (a *App) Close() {
 		s.jobs.Close()
 	}
 }
+
+// SessionCwd returns the working directory of a session.
+func (a *App) SessionCwd(id string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s, err := a.find(id)
+	if err != nil {
+		return "", err
+	}
+	return s.Cwd, nil
+}

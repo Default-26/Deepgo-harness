@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"deepgo/internal/app"
+	"deepgo/internal/term"
 	"deepgo/web"
 )
 
@@ -36,6 +37,8 @@ type Server struct {
 	// Addr is the listen address; requests naming another host are refused,
 	// which stops DNS rebinding.
 	Addr string
+	// Terminals backs the terminal panel; nil turns it off.
+	Terminals *term.Manager
 }
 
 func (s *Server) cookieValue() string {
@@ -235,6 +238,9 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 	case "skills/list":
 		return []any{}, nil
 	}
+	if strings.HasPrefix(method, "terminal/") && s.Terminals != nil {
+		return s.terminalCall(method, raw)
+	}
 	if data, err := fixtures.ReadFile("fixtures/" + strings.ReplaceAll(method, "/", ".") + ".json"); err == nil {
 		return json.RawMessage(data), nil
 	}
@@ -245,8 +251,13 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 type queue struct {
 	mu    sync.Mutex
 	items [][]byte
+	size  int
+	full  bool
 	wake  chan struct{}
 }
+
+// A window this far behind is dropped; it reconnects and redraws.
+const maxQueued = 64 << 20
 
 func (q *queue) push(v any) {
 	data, err := json.Marshal(v)
@@ -255,7 +266,12 @@ func (q *queue) push(v any) {
 		return
 	}
 	q.mu.Lock()
-	q.items = append(q.items, data)
+	q.size += len(data)
+	if q.size > maxQueued {
+		q.full, q.items = true, nil
+	} else if !q.full {
+		q.items = append(q.items, data)
+	}
 	q.mu.Unlock()
 	select {
 	case q.wake <- struct{}{}:
@@ -303,6 +319,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	q := &queue{wake: make(chan struct{}, 1)}
 	done := make(chan struct{})
 	closers := map[string]func(){}
+	terminals := map[string]*term.Attachment{}
 	defer func() {
 		close(done)
 		ws.conn.Close()
@@ -321,9 +338,13 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 				ws.write(0x9, nil)
 			case <-q.wake:
 				q.mu.Lock()
-				items := q.items
-				q.items = nil
+				items, full := q.items, q.full
+				q.items, q.size = nil, 0
 				q.mu.Unlock()
+				if full {
+					ws.conn.Close()
+					return
+				}
 				for _, data := range items {
 					if ws.write(0x1, data) != nil {
 						ws.conn.Close()
@@ -344,30 +365,66 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 			Endpoint string `json:"endpoint"`
 			Payload  struct {
 				Args struct {
-					Request struct {
+					SessionID string `json:"sessionId"`
+					AgentID   string `json:"agentId"`
+					ID        string `json:"id"`
+					Request   struct {
 						Address struct {
 							SessionID string `json:"sessionId"`
 						} `json:"address"`
 					} `json:"request"`
 				} `json:"args"`
 			} `json:"payload"`
+			Value term.Command `json:"value"`
 		}
 		if json.Unmarshal(data, &m) != nil {
 			return
 		}
 		id := m.StreamID
 		switch m.Type {
+		case "item":
+			if t := terminals[id]; t != nil && !t.Input(m.Value) {
+				return
+			}
 		case "cancel":
 			if c := closers[id]; c != nil {
 				c()
 				delete(closers, id)
+				delete(terminals, id)
 			}
 		case "open":
 			if closers[id] != nil {
 				continue
 			}
 			item := func(v any) { q.push(map[string]any{"type": "item", "streamId": id, "value": v}) }
-			if topic, ok := topics[m.Endpoint]; ok {
+			if strings.HasPrefix(m.Endpoint, "terminal/") && s.Terminals != nil {
+				args := m.Payload.Args
+				session := args.AgentID
+				if session == "" {
+					session = args.SessionID
+				}
+				var err error
+				switch m.Endpoint {
+				case "terminal/watch":
+					closers[id] = s.Terminals.Watch(session, func(list []term.Info) { item(list) })
+				case "terminal/retain":
+					// Terminals live as long as DeepGo, so there is nothing to hold.
+					if err = s.Terminals.Exists(session, args.ID); err == nil {
+						item(map[string]any{"type": "retained"})
+						closers[id] = func() {}
+					}
+				case "terminal/attach":
+					var t *term.Attachment
+					if t, err = s.Terminals.Attach(session, args.ID, item); err == nil {
+						terminals[id], closers[id] = t, t.Detach
+					}
+				default:
+					err = app.ErrUnsupported
+				}
+				if err != nil {
+					q.push(map[string]any{"type": "error", "streamId": id, "error": failed(err)})
+				}
+			} else if topic, ok := topics[m.Endpoint]; ok {
 				stop, err := s.App.Subscribe(&app.Sub{Topic: topic, SessionID: m.Payload.Args.Request.Address.SessionID, Send: item})
 				if err != nil {
 					q.push(map[string]any{"type": "error", "streamId": id, "error": failed(err)})
