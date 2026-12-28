@@ -1,21 +1,27 @@
-# Attribution
+# Attribution and notices
 
-DeepGo is an independent reimplementation, in Go, of the back end of
+DeepGo is an independent Go reimplementation of the backend for
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
-(MIT, Copyright (c) 2026 DeepSeek).
+(MIT; Copyright (c) 2026 DeepSeek).
 
-- `web/` is the web UI of `@deepseek-ai/dsh@0.4.0-alpha.1`, copied by
-  `tools/snapshot` (source map comments removed) and then renamed and
-  re-logoed by `tools/brand (then tools/compress)`. Its bundled third-party
-  libraries are listed in `THIRD_PARTY_NOTICES.md`.
-- `internal/server/fixtures/` holds static replies recorded from the same
-  release (settings schema, model catalog, provider lists).
+## Upstream materials
 
-The DeepGo logo includes the Go gopher, designed by
+- `web/` contains the web interface from `@deepseek-ai/dsh@0.4.0-alpha.1`.
+  It was copied by `tools/snapshot`, with source-map comments removed, then
+  rebranded using `tools/brand` (previously `tools/compress`). Third-party
+  bundled libraries are listed in
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- `internal/server/fixtures/` contains static replies recorded from the same
+  release, including settings schemas, model catalogs, and provider lists.
+
+## Logo
+
+The DeepGo logo includes an adapted drawing of the Go gopher, designed by
 [Renee French](https://reneefrench.blogspot.com/) and licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); this is an adapted
-drawing.
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-"DeepSeek" is a trademark of its owner and is used here only to name the model
-provider and the upstream project. DeepGo is not affiliated with or endorsed by
+## Trademarks and affiliation
+
+“DeepSeek” is a trademark of its owner and is used only to identify the model
+provider and upstream project. DeepGo is not affiliated with or endorsed by
 DeepSeek or the Go project.

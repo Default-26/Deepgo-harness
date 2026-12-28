@@ -1,22 +1,40 @@
-DeepGo: the DeepSeek Harness web UI on a small Go back end.
+# Release notes
 
-New since v0.2.0:
+## Updates since v0.2.0
 
-- MCP servers (stdio and HTTP), skills, subagents and `/compact`
-- Questions to the user, images and attachments, web search
-- `/plan`, `/goal`, `/save`, session fork, scheduled prompts, interactive shells
-- A working terminal panel (ConPTY on Windows)
-- The Automation tasks page: daily, weekly, monthly, cron and custom rules
-- The goal bar: pause, resume, edit and clear a goal
+DeepGo has expanded its agent, integration, and desktop capabilities while
+keeping its lightweight, single-binary design.
 
-- One binary for Linux, macOS and Windows (amd64 and arm64)
-- Windows: a borderless app window (WebView2)
-- No Node.js; about 20 MB
-- Tools: `bash` (with background jobs), `read`, `write`, `edit`, `glob`, `grep`, `web_fetch`, `todo_write`
-- Automatic retries and conversation compaction
+### Agent experience
 
-This is an early version. It has only been tested against mock APIs, not against
-any real service, and several controls in the UI are not backed yet. See the
-README for the full list.
+- Added MCP servers over stdio and HTTP, skills, and foreground or background
+  subagents.
+- Added user questions, image and text attachments, and web search.
+- Added `/plan`, `/goal`, `/save`, session forking, scheduled prompts, and
+  interactive shell jobs.
+- Added a terminal panel, including ConPTY support on Windows.
+- Added an Automation tasks page with daily, weekly, monthly, cron, and custom
+  schedules.
+- Added controls to pause, resume, edit, and clear the active goal.
 
-Not affiliated with or endorsed by DeepSeek.
+### Platform and runtime
+
+- Distributed as one binary for Linux, macOS, and Windows on amd64 and arm64.
+- Added a borderless Windows application window backed by WebView2.
+- Runs without Node.js and has an installed size of approximately 20 MB.
+
+### Reliability and tools
+
+- Added automatic retries for transient errors.
+- Added automatic conversation compaction.
+- Includes `bash` with background jobs, `read`, `write`, `edit`, `glob`,
+  `grep`, `web_fetch`, and `todo_write`.
+
+## Compatibility note
+
+DeepGo remains an early-stage project. It has been tested with mock model APIs,
+not with production provider services. Some controls in the inherited web
+interface are not yet supported; see the [README](../README.md) and
+[roadmap](roadmap.md) for details.
+
+DeepGo is not affiliated with or endorsed by DeepSeek.

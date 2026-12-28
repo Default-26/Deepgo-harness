@@ -1,50 +1,45 @@
 # Roadmap
 
-What DeepSeek Harness has, and where DeepGo stands. Taken from the upstream
-source (its packages and tool registrations).
+This page summarizes how DeepGo compares with the upstream DeepSeek Harness
+feature set. It is a snapshot of current implementation status, not a release
+schedule.
 
-## Done
+## Implemented
 
-| Feature | Upstream tools |
+| Area | Available features |
 |---|---|
-| Shell, background jobs | `bash`, `job_output`, `job_kill` |
-| Files and search | `read`, `write`, `edit`, `glob`, `grep` |
-| Web pages | `web_fetch` |
-| Task list | `todo_write` |
-| Permission presets and approvals | |
-| Sessions, workspaces, trajectory | |
-| Automatic and manual compaction (`/compact`) | |
-| Project notes (`AGENTS.md`, `CLAUDE.md`) | |
-| Model APIs (more formats than the official build offers in its UI) | |
-| MCP tools (stdio and HTTP) | |
-| Skills | `skill` |
-| Subagents, foreground and background | `subagent`, `agent_output`, `agent_stop` |
-| Questions to the user | `ask_user_question` |
-| Images and text attachments | `read` on an image |
-| Web search (Tavily, Brave, SearXNG) | `web_search` |
-| Plan mode | `exit_plan_mode` |
-| Goals | `create_goal`, `get_goal`, `update_goal` |
-| Interactive shells (pipes, no full terminal) | `job_input` |
-| Terminal panel (PTY, ConPTY on Windows) | |
-| Scheduled prompts, while the app is open | `schedule_*` |
-| Session fork, export, search | `session_search` |
-| MCP resources | `list_mcp_resources`, `read_mcp_resource` |
+| Agent tools | Shell commands and background jobs; file read/write/edit; glob and grep search; web fetch; task lists |
+| Models and integrations | OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages APIs; MCP servers over stdio and HTTP; skills |
+| Sessions and workspaces | Workspaces, saved sessions, trajectory view, and session fork, export, and search |
+| Agent interaction | Streaming chat, reasoning, approval prompts, permission presets, questions, plan mode, and goals |
+| Context handling | Manual `/compact` and automatic summarization near 80% of the context window |
+| Delegation | Foreground and background subagents |
+| Attachments and search | Image and text attachments; web search through Tavily, Brave, or SearXNG |
+| Terminal access | Terminal panel and interactive shell jobs |
+| Scheduling | Scheduled prompts while DeepGo is open |
+| MCP resources | List and read MCP resources |
 
-## Next
+## Planned
 
-| # | Feature | Note |
-|---|---|---|
-| 1 | Settings pages of the UI | settings are in the APIs & MCP panel today |
-| 2 | Subagent panel | the features work; these views are not backed |
-| 3 | Agent teams and messages between agents | |
-| 4 | Worktree and language server tools | the shell can run `git worktree` |
-| 5 | Office documents, `present` | |
-| 6 | MCP OAuth, PDF and binary attachments, WebP images | |
+The following gaps are known; their order does not indicate a delivery date:
 
-## Larger or unlikely
+1. Dedicated settings pages (currently, provider and MCP settings are in
+   **APIs & MCP**).
+2. A subagent panel for viewing and managing subagent activity.
+3. Agent teams and direct messaging between agents.
+4. Worktree and language-server tools. Git worktrees can currently be managed
+   through the shell.
+5. Office document features, including `present`.
+6. MCP OAuth, PDF and other binary attachments, and WebP image support.
 
-- **Plugins** (Cordis): they are JavaScript and run inside the Node.js host, so a
-  Go back end cannot load them. MCP and skills cover much of the same ground.
-- **Computer use and browser use**: possible today through MCP servers.
-- **Chat connectors** (Lark, QQ, Telegram), remote access, live share, voice,
-  DeepSeek account features: depend on outside services.
+## Out of scope or dependent on external services
+
+- **Plugins (Cordis):** plugins run inside a Node.js host, which the Go backend
+  does not provide. MCP servers and skills cover some related use cases.
+- **Computer and browser use:** these capabilities may be available through
+  separately configured MCP servers.
+- **Chat connectors, remote access, live sharing, voice, and DeepSeek account
+  features:** these depend on external services or infrastructure.
+
+See the [README](../README.md) for setup instructions, security details, and
+the current list of UI controls that are not yet supported.
