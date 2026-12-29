@@ -181,9 +181,15 @@ including secrets and sign-in tokens, are stored unencrypted in `~/.deepgo`.
 ## Current limitations
 
 The interface includes controls that are not yet backed by DeepGo, including
-plugins, the subagent panel, feedback, remote connections, and some settings
-pages. These controls may do nothing or report that they are not supported yet.
+plugins, the subagent panel, feedback, and remote connections. These controls may do nothing or report that they are not supported yet.
 The [roadmap](docs/roadmap.md) tracks implemented features and known gaps.
+
+Settings are saved in `~/.deepgo/settings.json`. Providers added on the
+**Models** settings page work alongside those added in **APIs & MCP**; the
+protocol must be OpenAI Chat Completions, OpenAI Responses, or Anthropic
+Messages (Google's catalog address is reached through its OpenAI-compatible
+route), and each provider needs at least one model. Settings that configure
+DeepSeek services DeepGo does not have are saved but have no effect.
 
 ## Security
 

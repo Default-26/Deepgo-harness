@@ -13,6 +13,8 @@ keeping its lightweight, single-binary design.
 - Added reading of PDF, Word, Excel, and PowerPoint files, and WebP images.
 - Added language server and git worktree tools.
 - Added OAuth sign-in for HTTP MCP servers and messages to background subagents.
+- Settings are now saved, including providers added on the Models page, the
+  default permission mode, and shell, agent, and system prompt options.
 - Added `/plan`, `/goal`, `/save`, session forking, scheduled prompts, and
   interactive shell jobs.
 - Added a terminal panel, including ConPTY support on Windows.

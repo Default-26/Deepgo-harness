@@ -48,6 +48,7 @@ func main() {
 	}
 	setupOutput(abs)
 	a, err := app.New(app.Config{Dir: abs, UserHome: home, DefaultModel: *model, MaxSteps: *steps, ContextWindow: *window,
+		Open:   openPath,
 		APIKey: os.Getenv("DEEPSEEK_API_KEY"), BaseURL: envOr("DEEPSEEK_BASE_URL", llm.DefaultBaseURL)})
 	if err != nil {
 		log.Fatal(err)
@@ -129,6 +130,13 @@ func loadToken(path string) (string, error) {
 }
 
 func openBrowser(url string) {
+	if err := openPath(url); err != nil {
+		log.Printf("open the URL above in a browser (%v)", err)
+	}
+}
+
+// openPath hands a URL or file to the system's default program.
+func openPath(url string) error {
 	name, args := "xdg-open", []string{url}
 	switch runtime.GOOS {
 	case "darwin":
@@ -136,7 +144,5 @@ func openBrowser(url string) {
 	case "windows":
 		name, args = "rundll32", []string{"url.dll,FileProtocolHandler", url}
 	}
-	if err := exec.Command(name, args...).Start(); err != nil {
-		log.Printf("open the URL above in a browser (%v)", err)
-	}
+	return exec.Command(name, args...).Start()
 }

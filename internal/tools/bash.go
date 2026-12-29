@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -119,9 +120,9 @@ func bash(ctx context.Context, env Env, mode string, a args) (string, error) {
 	}
 	timeout := time.Duration(a.TimeoutMs) * time.Millisecond
 	if timeout <= 0 {
-		timeout = 2 * time.Minute
+		timeout = cmp.Or(env.Timeout, 2*time.Minute)
 	}
-	ctx, cancel := context.WithTimeout(ctx, min(timeout, 10*time.Minute))
+	ctx, cancel := context.WithTimeout(ctx, min(timeout, cmp.Or(env.MaxTimeout, 10*time.Minute)))
 	defer cancel()
 	var out capped
 	err = command(ctx, argv, dir, &out).Run()

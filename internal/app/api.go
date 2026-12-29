@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -54,6 +55,11 @@ type args struct {
 	} `json:"action"`
 }
 
+var credentialName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
+
+// officialRef is the credential the DeepSeek settings page writes.
+const officialRef = "DEEPSEEK_API_KEY"
+
 // ErrUnsupported marks a feature of the UI that DeepGo does not implement.
 var ErrUnsupported = errors.New("not supported by DeepGo yet")
 
@@ -69,6 +75,14 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.goalCall(method, raw)
+	}
+	if method == "llm/discoverModels" {
+		return a.discoverModels(raw)
+	}
+	if strings.HasPrefix(method, "settings/") {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.settingsCall(method, raw)
 	}
 	var in args
 	if len(raw) > 0 {
@@ -135,6 +149,8 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		return M{"selected": sel}, nil
 	case "models/catalog":
 		return a.catalog(), nil
+	case "llm/listConfigurableProviders":
+		return a.configurable()
 	case "llm/listProviders":
 		return a.providerNames(), nil
 	case "commands/list":
@@ -148,25 +164,41 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		return a.command(in.AgentID, in.Line)
 	case "credentials/describe":
 		out := M{}
-		key, source := a.apiKey()
 		for _, ref := range in.Refs {
 			info := M{"configured": false, "writable": true}
-			if key != "" && strings.Contains(strings.ToLower(ref), "deepseek") {
-				info = M{"configured": true, "writable": source != "env", "source": source}
+			if strings.EqualFold(ref, officialRef) {
+				if key, source := a.apiKey(); key != "" {
+					info = M{"configured": true, "writable": source != "env", "source": source}
+				}
+			} else if a.keys[ref] != "" {
+				info = M{"configured": true, "writable": true, "source": "stored"}
+			} else if os.Getenv(ref) != "" {
+				info = M{"configured": true, "writable": true, "source": "env"}
 			}
 			out[ref] = info
 		}
 		return out, nil
 	case "credentials/set", "credentials/unset":
-		if !strings.Contains(strings.ToLower(in.Ref), "deepseek") {
-			return nil, ErrUnsupported
-		}
-		a.storedKey = strings.TrimSpace(in.Value)
+		value := strings.TrimSpace(in.Value)
 		if method == "credentials/unset" {
-			a.storedKey = ""
+			value = ""
 		}
-		a.writeFile("credentials.json", a.storedKey)
+		switch {
+		case !credentialName.MatchString(in.Ref):
+			return nil, errors.New("invalid credential name")
+		case strings.EqualFold(in.Ref, officialRef):
+			a.storedKey = value
+			a.writeFile("credentials.json", a.storedKey)
+		default:
+			if value == "" {
+				delete(a.keys, in.Ref)
+			} else {
+				a.keys[in.Ref] = value
+			}
+			a.writeFile("keys.json", a.keys)
+		}
 		a.emit("credentials/record-updated", in.Ref)
+		a.emit("llm/adapters-updated")
 		return nil, nil
 	case "sessionStatus/mark":
 		s, err := a.find(in.SessionID)
@@ -296,8 +328,8 @@ func (a *App) create(r params) (any, error) {
 	}
 	s.file = f
 	a.sessions[id] = s
-	a.append(s, "permission/preset", M{"preset": tools.WorkspaceWrite})
-	a.append(s, "sandbox/mode", M{"mode": tools.WorkspaceWrite})
+	a.append(s, "permission/preset", M{"preset": a.defaultMode()})
+	a.append(s, "sandbox/mode", M{"mode": a.defaultMode()})
 	a.append(s, "approval/policy", M{"policy": "ask"})
 	a.emit("api-session/added", a.summary(s))
 	if ws != nil {

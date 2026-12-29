@@ -24,11 +24,9 @@ schedule.
 
 The following gaps are known; their order does not indicate a delivery date:
 
-1. Dedicated settings pages (currently, provider and MCP settings are in
-   **APIs & MCP**).
-2. A subagent panel for viewing and managing subagent activity.
-3. Agent teams and direct messaging between agents.
-4. Writing Office documents, and `present`.
+1. A subagent panel for viewing and managing subagent activity.
+2. Agent teams and direct messaging between agents.
+3. Writing Office documents, and `present`.
 
 ## Out of scope or dependent on external services
 

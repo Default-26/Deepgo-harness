@@ -77,11 +77,11 @@ func (a *App) provider(id string) *Provider {
 	return nil
 }
 
-func (a *App) knownProvider(id string) bool { return id == official || a.provider(id) != nil }
+func (a *App) knownProvider(id string) bool { return id == official || a.lookupProvider(id) != nil }
 
 // endpoint returns the client for a selection.
 func (a *App) endpoint(sel Selection) (endpoint, error) {
-	if p := a.provider(sel.Provider); p != nil {
+	if p := a.lookupProvider(sel.Provider); p != nil {
 		window := p.ContextWindow
 		if window <= 0 {
 			window = defaultCustom
@@ -102,8 +102,14 @@ func (a *App) endpoint(sel Selection) (endpoint, error) {
 // defaultSelection prefers DeepSeek when it has a key, else the first provider
 // the user added.
 func (a *App) defaultSelection() Selection {
-	if key, _ := a.apiKey(); key == "" && len(a.providers) > 0 {
-		return Selection{Provider: a.providers[0].ID, Model: a.providers[0].Models[0]}
+	sel := Selection{Provider: a.prefString("agent-default-model", "provider"), Model: a.prefString("agent-default-model", "model")}
+	if sel.Model != "" && a.knownProvider(sel.Provider) {
+		return sel
+	}
+	if key, _ := a.apiKey(); key == "" {
+		if all := a.allProviders(); len(all) > 0 {
+			return Selection{Provider: all[0].ID, Model: all[0].Models[0]}
+		}
 	}
 	return Selection{Provider: official, Model: a.cfg.DefaultModel}
 }
@@ -114,7 +120,7 @@ func (a *App) catalog() M {
 	json.Unmarshal(catalogData, &out)
 	groups, _ := out["groups"].([]any)
 	routable := []string{official}
-	for _, p := range a.providers {
+	for _, p := range a.allProviders() {
 		models := []M{}
 		for _, m := range p.Models {
 			models = append(models, M{"id": m, "name": m})
@@ -131,7 +137,7 @@ func (a *App) catalog() M {
 func (a *App) providerNames() []M {
 	var out []M
 	json.Unmarshal(providerData, &out)
-	for _, p := range a.providers {
+	for _, p := range a.allProviders() {
 		out = append(out, M{"id": p.ID, "name": p.Name})
 	}
 	return out

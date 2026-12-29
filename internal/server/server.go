@@ -228,13 +228,19 @@ func (s *Server) call(method string, raw json.RawMessage) (any, error) {
 		return nil, nil
 	// Features with nothing to report.
 	case "agentPresets/list":
-		return json.RawMessage(`{"presets":[],"defaultPreset":"standard","defaultOptions":[]}`), nil
+		return json.RawMessage(`{"presets":[{"id":"standard","isDefault":true,"name":"Standard","description":"DeepGo's built-in tools for everyday coding tasks."}],"defaultPreset":"standard","defaultOptions":[]}`), nil
 	case "deviceHub/reportBrowserDetails", "deviceHub/reportRecognition":
 		return nil, nil
 	case "dynamicCordisRunner/syncInspectManifest":
 		return nil, nil
 	case "remoteConnection/status":
-		return map[string]any{"enabled": false}, nil
+		// DeepGo listens on loopback only, so there is no address to pair with.
+		return map[string]any{"url": "http://127.0.0.1", "availability": "unreachable-host",
+			"loginUrlAllowed": false, "ticket": "none", "pollIntervalMs": 60000}, nil
+	case "remoteConnection/pairingRequests":
+		return map[string]any{"requests": []any{}, "pollIntervalMs": 60000}, nil
+	case "deviceHub/list":
+		return map[string]any{"hostId": "deepgo", "currentDeviceId": nil, "devices": []any{}, "pollIntervalMs": 60000}, nil
 	case "skills/list":
 		return []any{}, nil
 	}

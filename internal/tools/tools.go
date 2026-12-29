@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"deepgo/internal/llm"
 )
@@ -40,6 +41,9 @@ type Env struct {
 	Files *Files
 	// Jobs holds background commands.
 	Jobs *Jobs
+	// Timeout and MaxTimeout bound a foreground command; zero means the
+	// built-in 2 and 10 minutes.
+	Timeout, MaxTimeout time.Duration
 }
 
 type args struct {

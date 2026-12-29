@@ -99,6 +99,8 @@ type Config struct {
 	APIKey        string // from the environment; overrides a stored key
 	DefaultModel  string
 	MaxSteps      int
+	// Open shows a local file in the system's default program.
+	Open func(path string) error
 }
 
 type approval struct {
@@ -116,6 +118,7 @@ type App struct {
 	approvals map[string]*approval
 	subs      map[*Sub]bool
 	storedKey string
+	keys      map[string]string // other named credentials
 	providers []Provider
 	search    Search
 	closed    bool
@@ -124,6 +127,7 @@ type App struct {
 	receipts  map[string]M // uploads not yet named by a message
 	questions map[string]*question
 	mcpConfig mcpConfig
+	prefs     map[string]*section
 	mcp       map[string]*mcpState
 }
 
@@ -150,7 +154,7 @@ func New(cfg Config) (*App, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.Dir, "sessions"), 0o700); err != nil {
 		return nil, err
 	}
-	for name, v := range map[string]any{"state.json": &a.saved, "credentials.json": &a.storedKey, "providers.json": &a.providers, "mcp.json": &a.mcpConfig, "search.json": &a.search} {
+	for name, v := range map[string]any{"state.json": &a.saved, "credentials.json": &a.storedKey, "providers.json": &a.providers, "mcp.json": &a.mcpConfig, "search.json": &a.search, settingsFile: &a.prefs, "keys.json": &a.keys} {
 		data, err := os.ReadFile(filepath.Join(cfg.Dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -161,6 +165,12 @@ func New(cfg Config) (*App, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
+	}
+	if a.prefs == nil {
+		a.prefs = map[string]*section{}
+	}
+	if a.keys == nil {
+		a.keys = map[string]string{}
 	}
 	if a.saved.ReadTurn == nil {
 		a.saved.ReadTurn = map[string]int{}

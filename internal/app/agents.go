@@ -11,7 +11,7 @@ import (
 	"deepgo/internal/llm"
 )
 
-const maxAgents = 4
+const maxAgents = 8
 
 // background is a helper agent that runs beside the conversation.
 type background struct {
@@ -47,7 +47,7 @@ func (a *App) startAgent(s *session, h helper, raw string) (string, error) {
 			running++
 		}
 	}
-	if a.closed || running >= maxAgents {
+	if a.closed || running >= a.prefInt("subagent", "maxActiveSubagents", maxAgents, 32) {
 		return "", fmt.Errorf("cannot start: %d helpers are already running", running)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
