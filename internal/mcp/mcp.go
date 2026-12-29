@@ -29,6 +29,8 @@ type Server struct {
 	URL      string            `json:"url,omitempty"`
 	Headers  map[string]string `json:"headers,omitempty"`
 	Disabled bool              `json:"disabled,omitempty"`
+	// Auth supplies a sign-in token for HTTP servers; renew asks for a new one.
+	Auth func(ctx context.Context, renew bool) (string, error) `json:"-"`
 }
 
 // Tool is a tool a server offers.
@@ -189,6 +191,15 @@ func (c *Client) post(ctx context.Context, raw []byte, id any, want *message) er
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	if c.server.Auth != nil {
+		token, err := c.server.Auth(ctx, false)
+		if err != nil {
+			return err
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+	}
 	for k, v := range c.server.Headers {
 		req.Header.Set(k, v)
 	}
@@ -202,6 +213,13 @@ func (c *Client) post(ctx context.Context, raw []byte, id any, want *message) er
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		if c.server.Auth != nil {
+			// The next connection tries a fresh token.
+			c.server.Auth(ctx, true)
+		}
+		return ErrAuth
+	}
 	if resp.StatusCode == http.StatusNotFound && c.session != "" {
 		return ErrBroken
 	}

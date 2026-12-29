@@ -89,6 +89,35 @@ async function mcpRefresh(withConfig) {
     label.textContent = `${s.name} · ${s.state}${s.state === 'connected' ? ` · ${s.tools} tool(s)` : ''}${s.error ? ` · ${s.error}` : ''}`;
     label.title = s.error || '';
     li.append(label);
+    if (s.state === 'sign-in') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Sign in';
+      button.onclick = async () => {
+        try {
+          const { url } = await api({ action: 'mcp-login', name: s.name });
+          // A link as well, in case the window does not open one by itself.
+          const link = document.createElement('a');
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = 'Open the sign-in page';
+          $('mcpStatus').replaceChildren(link);
+          link.click();
+          const poll = setInterval(async () => {
+            const { servers: now } = await api({ action: 'mcp' });
+            if (now.find((x) => x.name === s.name)?.state !== 'sign-in') {
+              clearInterval(poll);
+              mcpRefresh(false);
+            }
+          }, 2000);
+          setTimeout(() => clearInterval(poll), 300000);
+        } catch (e) {
+          $('mcpStatus').textContent = e.message;
+        }
+      };
+      li.append(' ', button);
+    }
     return li;
   }));
   if (servers.some((s) => s.state === 'connecting')) setTimeout(() => mcpRefresh(false), 1500);

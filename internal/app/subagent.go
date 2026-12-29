@@ -30,6 +30,7 @@ type helper struct {
 	cwd     string
 	search  Search
 	approve func(context.Context, string, string) (bool, error) // nil with full access
+	inbox   <-chan string                                       // messages to a background helper
 }
 
 func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, error) {
@@ -60,6 +61,15 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, er
 			case "tool-call":
 				calls = append(calls, b)
 			}
+		}
+		// Messages sent meanwhile are read before going on or finishing.
+		var mail []llm.Message
+		for len(h.inbox) > 0 {
+			mail = append(mail, llm.Message{Role: "user", Blocks: []llm.Block{{Type: "text", Text: "Message from the main agent: " + <-h.inbox}}})
+		}
+		if len(calls) == 0 && len(mail) > 0 {
+			req.Messages = append(req.Messages, mail...)
+			continue
 		}
 		if len(calls) == 0 {
 			if last == "" {
@@ -99,6 +109,7 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, er
 			req.Messages = append(req.Messages, results...)
 			calls = calls[n:]
 		}
+		req.Messages = append(req.Messages, mail...)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"deepgo/internal/llm"
@@ -18,6 +19,7 @@ type background struct {
 	done   chan struct{}
 	out    string // set before done closes
 	err    error
+	inbox  chan string
 }
 
 var agentOutputTool = llm.Tool{Name: "agent_output", Description: "Get the report of a background helper agent.",
@@ -28,6 +30,10 @@ var agentOutputTool = llm.Tool{Name: "agent_output", Description: "Get the repor
 var agentStopTool = llm.Tool{Name: "agent_stop", Description: "Stop a background helper agent.",
 	Parameters: map[string]any{"type": "object", "required": []string{"agent_id"}, "properties": map[string]any{
 		"agent_id": map[string]any{"type": "string"}}}}
+
+var agentSendTool = llm.Tool{Name: "agent_send", Description: "Send a message to a running background helper; it reads it before its next step.",
+	Parameters: map[string]any{"type": "object", "required": []string{"agent_id", "message"}, "properties": map[string]any{
+		"agent_id": map[string]any{"type": "string"}, "message": map[string]any{"type": "string"}}}}
 
 // startAgent runs a helper in the background. It is called without mu.
 func (a *App) startAgent(s *session, h helper, raw string) (string, error) {
@@ -45,7 +51,8 @@ func (a *App) startAgent(s *session, h helper, raw string) (string, error) {
 		return "", fmt.Errorf("cannot start: %d helpers are already running", running)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	x := &background{cancel: cancel, done: make(chan struct{})}
+	x := &background{cancel: cancel, done: make(chan struct{}), inbox: make(chan string, 16)}
+	h.inbox = x.inbox
 	if s.agents == nil {
 		s.agents = map[string]*background{}
 	}
@@ -63,6 +70,7 @@ func (a *App) agentControl(ctx context.Context, s *session, tool, raw string) (s
 	var in struct {
 		ID   string  `json:"agent_id"`
 		Wait float64 `json:"wait_ms"`
+		Text string  `json:"message"`
 	}
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return "", err
@@ -72,6 +80,22 @@ func (a *App) agentControl(ctx context.Context, s *session, tool, raw string) (s
 	a.mu.Unlock()
 	if x == nil {
 		return "", errors.New("no helper named " + in.ID)
+	}
+	if tool == agentSendTool.Name {
+		if strings.TrimSpace(in.Text) == "" {
+			return "", errors.New("a message is required")
+		}
+		select {
+		case <-x.done:
+			return "", errors.New(in.ID + " has already finished")
+		default:
+		}
+		select {
+		case x.inbox <- in.Text:
+			return "Sent to " + in.ID, nil
+		default:
+			return "", errors.New(in.ID + " has too many unread messages")
+		}
 	}
 	if tool == agentStopTool.Name {
 		x.cancel()

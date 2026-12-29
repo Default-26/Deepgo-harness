@@ -119,6 +119,7 @@ type App struct {
 	providers []Provider
 	search    Search
 	closed    bool
+	authMu    sync.Mutex // the sign-in token file
 	stop      chan struct{}
 	receipts  map[string]M // uploads not yet named by a message
 	questions map[string]*question

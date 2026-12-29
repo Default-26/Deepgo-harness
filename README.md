@@ -153,9 +153,9 @@ Additional notes:
 
 | Capability | How to use it |
 |---|---|
-| MCP servers (stdio and HTTP) | In **APIs & MCP**, provide the usual `mcpServers` JSON configuration. |
+| MCP servers (stdio and HTTP) | In **APIs & MCP**, provide the usual `mcpServers` JSON configuration. HTTP servers that use OAuth show a **Sign in** button. |
 | Skills | Add `SKILL.md` folders under project `.agents/skills`, `.claude/skills`, or `.dsh/skills`, or under `~/.agents/skills` or `~/.claude/skills`. |
-| Subagents | Ask the model to delegate work; subagents can also run in the background. |
+| Subagents | Ask the model to delegate work; subagents can also run in the background, where the agent can send them messages. |
 | Questions | The agent can ask questions using a chat card. |
 | Images and text files | Paste or attach files; the agent can also open image files (PNG, JPEG, GIF, WebP). |
 | PDF and Office files | Attach a PDF, Word, Excel, or PowerPoint file, or let the agent read it. Text only; no layout or scanned pages. |
@@ -176,7 +176,7 @@ in parallel.
 
 MCP servers are programs that run with your permissions. Add only servers you
 trust. Calls require approval unless the session uses Full Access. Settings,
-including secrets, are stored unencrypted in `~/.deepgo`.
+including secrets and sign-in tokens, are stored unencrypted in `~/.deepgo`.
 
 ## Current limitations
 

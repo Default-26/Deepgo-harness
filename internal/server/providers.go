@@ -51,6 +51,7 @@ func (s *Server) local(w http.ResponseWriter, r *http.Request) bool {
 		Action   string       `json:"action"`
 		Provider app.Provider `json:"provider"`
 		Config   string       `json:"config"`
+		Name     string       `json:"name"`
 		Search   app.Search   `json:"search"`
 	}
 	out := map[string]any{}
@@ -67,6 +68,8 @@ func (s *Server) local(w http.ResponseWriter, r *http.Request) bool {
 			out["models"], err = s.App.FetchModels(r.Context(), in.Provider)
 		case "mcp":
 			out["config"], out["servers"] = s.App.MCP()
+		case "mcp-login":
+			out["url"], err = s.App.MCPLogin(in.Name)
 		case "mcp-save":
 			err = s.App.SaveMCP(in.Config)
 		case "search":

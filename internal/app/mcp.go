@@ -24,12 +24,13 @@ type mcpState struct {
 	client *mcp.Client
 	tools  []mcp.Tool
 	err    string
+	auth   bool // the server wants a sign-in
 }
 
 // MCPStatus is what the panel shows for one server.
 type MCPStatus struct {
 	Name  string `json:"name"`
-	State string `json:"state"` // connecting, connected, failed, disabled
+	State string `json:"state"` // connecting, connected, failed, sign-in, disabled
 	Tools int    `json:"tools"`
 	Error string `json:"error,omitempty"`
 }
@@ -64,7 +65,11 @@ func (a *App) dial(name string, st *mcpState) {
 	// npx and uvx may download the server on first use.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	client, err := mcp.Connect(ctx, st.server)
+	server := st.server
+	if server.URL != "" {
+		server.Auth = a.tokenSource(server.URL)
+	}
+	client, err := mcp.Connect(ctx, server)
 	var list []mcp.Tool
 	if err == nil {
 		if list, err = client.Tools(ctx); err != nil {
@@ -80,7 +85,7 @@ func (a *App) dial(name string, st *mcpState) {
 		return
 	}
 	if err != nil {
-		st.err = err.Error()
+		st.err, st.auth = err.Error(), errors.Is(err, mcp.ErrAuth)
 		return
 	}
 	st.client, st.tools, st.err = client, list, ""
@@ -184,6 +189,8 @@ func (a *App) MCP() (string, []MCPStatus) {
 			switch {
 			case s.Disabled:
 				status.State = "disabled"
+			case st.auth:
+				status.State = "sign-in"
 			case st.err != "":
 				status.State = "failed"
 			case st.client != nil:

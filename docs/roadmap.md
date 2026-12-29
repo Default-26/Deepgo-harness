@@ -9,11 +9,11 @@ schedule.
 | Area | Available features |
 |---|---|
 | Agent tools | Shell commands and background jobs; file read/write/edit; glob and grep search; web fetch; task lists |
-| Models and integrations | OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages APIs; MCP servers over stdio and HTTP; skills |
+| Models and integrations | OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages APIs; MCP servers over stdio and HTTP, including OAuth sign-in; skills |
 | Sessions and workspaces | Workspaces, saved sessions, trajectory view, and session fork, export, and search |
 | Agent interaction | Streaming chat, reasoning, approval prompts, permission presets, questions, plan mode, and goals |
 | Context handling | Manual `/compact` and automatic summarization near 80% of the context window |
-| Delegation | Foreground and background subagents |
+| Delegation | Foreground and background subagents, with messages to running ones |
 | Attachments and search | Image, text, PDF, and Office (read-only) attachments; web search through Tavily, Brave, or SearXNG |
 | Terminal access | Terminal panel and interactive shell jobs |
 | Scheduling | Scheduled prompts while DeepGo is open |
@@ -29,7 +29,6 @@ The following gaps are known; their order does not indicate a delivery date:
 2. A subagent panel for viewing and managing subagent activity.
 3. Agent teams and direct messaging between agents.
 4. Writing Office documents, and `present`.
-5. MCP OAuth.
 
 ## Out of scope or dependent on external services
 

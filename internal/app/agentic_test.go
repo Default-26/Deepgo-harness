@@ -240,3 +240,22 @@ func TestTiming(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentSend(t *testing.T) {
+	a, err := New(Config{Dir: t.TempDir(), UserHome: t.TempDir(), MaxSteps: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	inbox := make(chan string, 16)
+	s := &session{agents: map[string]*background{"agent-1": {done: make(chan struct{}), inbox: inbox}}}
+	if _, err := a.agentControl(context.Background(), s, "agent_send", `{"agent_id":"agent-1","message":"look in docs"}`); err != nil {
+		t.Fatal(err)
+	}
+	api, seen := scripted(t, nil)
+	out, err := a.runSubagent(context.Background(), helper{client: &llm.Client{BaseURL: api.URL, Format: llm.OpenAI},
+		request: llm.Request{Model: "m"}, inbox: inbox}, `{"prompt":"start"}`)
+	if err != nil || !strings.Contains(strings.Join(*seen, "\n"), "look in docs") {
+		t.Fatal(out, err, *seen)
+	}
+}

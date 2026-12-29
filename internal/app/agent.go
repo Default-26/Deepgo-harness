@@ -70,7 +70,7 @@ func (a *App) systemPrompt(s *session) string {
 
 // toolset is every tool offered in a session. Callers hold mu.
 func (a *App) toolset(s *session) []llm.Tool {
-	list := append(tools.Definitions(), subagentTool, agentOutputTool, agentStopTool, askTool, searchSessionsTool)
+	list := append(tools.Definitions(), subagentTool, agentOutputTool, agentStopTool, agentSendTool, askTool, searchSessionsTool)
 	list = append(list, goalTools...)
 	list = append(list, scheduleTools...)
 	list = append(list, worktreeTool, lspTool)
@@ -339,7 +339,7 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 					outs[i], errs[i] = a.startAgent(s, helpers[i], call.Arguments)
 				case call.Name == subagentTool.Name:
 					outs[i], errs[i] = a.runSubagent(ctx, helpers[i], call.Arguments)
-				case call.Name == agentOutputTool.Name || call.Name == agentStopTool.Name:
+				case call.Name == agentOutputTool.Name || call.Name == agentStopTool.Name || call.Name == agentSendTool.Name:
 					outs[i], errs[i] = a.agentControl(ctx, s, call.Name, call.Arguments)
 				case isScheduleTool(call.Name):
 					outs[i], errs[i] = a.scheduleTool(ctx, s, call.Name, call.Arguments, approvals[i])
