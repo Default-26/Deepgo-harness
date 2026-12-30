@@ -3,6 +3,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
@@ -377,6 +378,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 					Request   struct {
 						Address struct {
 							SessionID string `json:"sessionId"`
+							ChildID   string `json:"childSessionId"`
 						} `json:"address"`
 					} `json:"request"`
 				} `json:"args"`
@@ -431,7 +433,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 					q.push(map[string]any{"type": "error", "streamId": id, "error": failed(err)})
 				}
 			} else if topic, ok := topics[m.Endpoint]; ok {
-				stop, err := s.App.Subscribe(&app.Sub{Topic: topic, SessionID: m.Payload.Args.Request.Address.SessionID, Send: item})
+				stop, err := s.App.Subscribe(&app.Sub{Topic: topic, SessionID: cmp.Or(m.Payload.Args.Request.Address.ChildID, m.Payload.Args.Request.Address.SessionID), Send: item})
 				if err != nil {
 					q.push(map[string]any{"type": "error", "streamId": id, "error": failed(err)})
 					continue

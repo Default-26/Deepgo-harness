@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -257,5 +258,42 @@ func TestAgentSend(t *testing.T) {
 		request: llm.Request{Model: "m"}, inbox: inbox}, `{"prompt":"start"}`)
 	if err != nil || !strings.Contains(strings.Join(*seen, "\n"), "look in docs") {
 		t.Fatal(out, err, *seen)
+	}
+}
+
+// A helper shows up in the parent's catalog with its own readable log.
+func TestSubagentChildSession(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer api.Close()
+	a, err := New(Config{Dir: t.TempDir(), UserHome: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	created, err := a.Call("session/create", json.RawMessage(`{"request":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.(M)["sessionId"].(string)
+	out, err := a.runSubagent(context.Background(), helper{parent: id, client: &llm.Client{BaseURL: api.URL, Format: llm.OpenAI},
+		request: llm.Request{Model: "m"}}, `{"description":"look around","prompt":"look"}`)
+	if err != nil || out != "done" {
+		t.Fatal(out, err)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	catalog := a.projections(a.sessions[id])["subagentCatalog"].([]any)
+	if len(catalog) != 1 {
+		t.Fatalf("catalog %v", catalog)
+	}
+	kid := a.sessions[catalog[0].(map[string]any)["id"].(string)]
+	summary := a.summary(kid)
+	p := summary["projections"].(M)["values"].(M)
+	timing := p["subagentTiming"].(map[string]any)
+	if summary["parentSessionId"] != id || summary["origin"] != "subagent" || kid.running ||
+		timing["lastTurnCompleted"] != true || p["subagent"].(map[string]any)["label"] != "look around" {
+		t.Fatalf("summary %v", summary)
 	}
 }

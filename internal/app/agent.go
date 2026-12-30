@@ -415,7 +415,7 @@ func (a *App) helper(s *session, env tools.Env, approve func(context.Context, st
 		list = append(list, searchTool)
 	}
 	list = append(list, a.mcpTools()...)
-	return helper{client: ep.client, env: env, cwd: s.Cwd, search: a.search, approve: approve,
+	return helper{parent: s.ID, sel: sel, client: ep.client, env: env, cwd: s.Cwd, search: a.search, approve: approve,
 		request: llm.Request{Model: sel.Model, System: a.systemPrompt(s), Tools: list, Effort: effort, MaxTokens: ep.maxTokens()}}, nil
 }
 

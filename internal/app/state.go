@@ -42,6 +42,9 @@ type header struct {
 	CreatedAt   int64  `json:"createdAt"`
 	Cwd         string `json:"cwd"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
+	// ParentID and Label are set on the log of a helper agent.
+	ParentID string `json:"parentSessionId,omitempty"`
+	Label    string `json:"label,omitempty"`
 }
 
 type session struct {
@@ -481,9 +484,9 @@ func (a *App) projections(s *session) M {
 		"inbox":            M{"next-turn": queue("next-turn"), "next-step": queue("next-step")},
 		"actionCards":      []any{},
 		"contextPressure":  M{},
-		"subagentTiming":   nil,
 		"imageLimits":      imageLimits(),
 	}
+	a.childProjections(s, p)
 	// Normalise to plain JSON values so changes can be compared.
 	var out M
 	convert(p, &out)
@@ -514,9 +517,13 @@ func (a *App) summary(s *session) M {
 		updated = s.events[n-1].Time
 	}
 	meta := p["sessionListMetadata"].(M)
-	return M{"sessionId": s.ID, "updatedAt": updated, "agentAvailable": true, "formatStatus": "current",
+	out := M{"sessionId": s.ID, "updatedAt": updated, "agentAvailable": true, "formatStatus": "current",
 		"running": s.running, "blank": meta["blank"], "cwd": s.Cwd,
 		"projections": M{"kind": "sequenced", "asOfSeq": len(s.events) - 1, "values": p}}
+	if s.ParentID != "" {
+		out["parentSessionId"], out["origin"] = s.ParentID, originSubagent
+	}
+	return out
 }
 
 func (a *App) find(id string) (*session, error) {

@@ -181,7 +181,7 @@ including secrets and sign-in tokens, are stored unencrypted in `~/.deepgo`.
 ## Current limitations
 
 The interface includes controls that are not yet backed by DeepGo, including
-plugins, the subagent panel, feedback, and remote connections. These controls may do nothing or report that they are not supported yet.
+plugins, feedback, and remote connections. These controls may do nothing or report that they are not supported yet.
 The [roadmap](docs/roadmap.md) tracks implemented features and known gaps.
 
 Settings are saved in `~/.deepgo/settings.json`. Providers added on the

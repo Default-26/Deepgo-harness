@@ -101,6 +101,12 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		}
 		sort.Slice(items, func(i, j int) bool { return items[i]["updatedAt"].(int64) > items[j]["updatedAt"].(int64) })
 		return M{"items": items}, nil
+	case "session/projections":
+		s, err := a.find(r.SessionID)
+		if err != nil {
+			return nil, nil
+		}
+		return M{"kind": "sequenced", "asOfSeq": len(s.events) - 1, "values": a.projections(s)}, nil
 	case "session/fork":
 		return a.fork(r.SessionID, r.AtSeq)
 	case "session/create":
@@ -313,21 +319,10 @@ func (a *App) create(r params) (any, error) {
 	if _, ok := a.sessions[id]; ok {
 		return out, nil
 	}
-	s := &session{header: header{ID: id, CreatedAt: now(), Cwd: cwd, WorkspaceID: r.WorkspaceID}, queue: map[string][]M{}}
-	f, err := os.OpenFile(filepath.Join(a.cfg.Dir, "sessions", id+".jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	s, err := a.newSession(header{ID: id, CreatedAt: now(), Cwd: cwd, WorkspaceID: r.WorkspaceID})
 	if err != nil {
 		return nil, err
 	}
-	line, err := json.Marshal(s.header)
-	if err == nil {
-		_, err = f.Write(append(line, '\n'))
-	}
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	s.file = f
-	a.sessions[id] = s
 	a.append(s, "permission/preset", M{"preset": a.defaultMode()})
 	a.append(s, "sandbox/mode", M{"mode": a.defaultMode()})
 	a.append(s, "approval/policy", M{"policy": "ask"})
@@ -340,10 +335,33 @@ func (a *App) create(r params) (any, error) {
 	return out, nil
 }
 
+// newSession creates the log file of a session. Callers hold mu.
+func (a *App) newSession(h header) (*session, error) {
+	s := &session{header: h, queue: map[string][]M{}}
+	f, err := os.OpenFile(filepath.Join(a.cfg.Dir, "sessions", h.ID+".jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	line, err := json.Marshal(s.header)
+	if err == nil {
+		_, err = f.Write(append(line, '\n'))
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	s.file = f
+	a.sessions[h.ID] = s
+	return s, nil
+}
+
 func (a *App) prompt(r params) (any, error) {
 	s, err := a.find(r.SessionID)
 	if err != nil {
 		return nil, err
+	}
+	if s.ParentID != "" {
+		return nil, errors.New("a helper agent's log is read-only")
 	}
 	content := []M{}
 	for _, c := range r.Content {

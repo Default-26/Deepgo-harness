@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,11 +32,14 @@ type helper struct {
 	search  Search
 	approve func(context.Context, string, string) (bool, error) // nil with full access
 	inbox   <-chan string                                       // messages to a background helper
+	parent  string                                              // session that started it
+	sel     Selection
 }
 
-func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, error) {
+func (a *App) runSubagent(ctx context.Context, h helper, raw string) (report string, err error) {
 	var in struct {
-		Prompt string `json:"prompt"`
+		Prompt      string `json:"prompt"`
+		Description string `json:"description"`
 	}
 	if err := json.Unmarshal([]byte(raw), &in); err != nil || strings.TrimSpace(in.Prompt) == "" {
 		return "", errors.New("a prompt is required")
@@ -43,15 +47,19 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, er
 	req := h.request
 	req.System += "\n\nYou are a helper agent. Do the task, then reply with a complete report. You cannot ask questions."
 	req.Messages = []llm.Message{{Role: "user", Blocks: []llm.Block{{Type: "text", Text: in.Prompt}}}}
+	label := clip(cmp.Or(strings.TrimSpace(in.Description), strings.Join(strings.Fields(in.Prompt), " ")), 60)
+	ctx, log := a.startChild(ctx, h.parent, label, in.Prompt)
+	defer func() { log.finish(ctx, err) }()
 	var files tools.Files
 	h.env.Files = &files
 	var last string
-	for range subagentSteps {
+	for step := 1; step <= subagentSteps; step++ {
 		res, err := h.client.Stream(ctx, req, func(map[string]any) {})
 		if err != nil {
 			return "", err
 		}
 		req.Messages = append(req.Messages, llm.Message{Role: "assistant", Blocks: res.Blocks})
+		log.assistant(step, h.sel, res)
 		last = ""
 		var calls []llm.Block
 		for _, b := range res.Blocks {
@@ -69,6 +77,7 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, er
 		}
 		if len(calls) == 0 && len(mail) > 0 {
 			req.Messages = append(req.Messages, mail...)
+			log.mail(mail)
 			continue
 		}
 		if len(calls) == 0 {
@@ -83,6 +92,7 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, er
 				n++
 			}
 			results := make([]llm.Message, n)
+			log.calls(calls[:n])
 			var wg sync.WaitGroup
 			for i, call := range calls[:n] {
 				wg.Go(func() {
@@ -107,9 +117,11 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (string, er
 			}
 			wg.Wait()
 			req.Messages = append(req.Messages, results...)
+			log.results(results)
 			calls = calls[n:]
 		}
 		req.Messages = append(req.Messages, mail...)
+		log.mail(mail)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
