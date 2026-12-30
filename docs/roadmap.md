@@ -25,7 +25,6 @@ schedule.
 The following gaps are known; their order does not indicate a delivery date:
 
 1. Agent teams and direct messaging between agents.
-2. Writing Office documents, and `present`.
 
 ## Out of scope or dependent on external services
 

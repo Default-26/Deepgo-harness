@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +85,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/remote.mux":
 		s.stream(w, r)
+	case r.URL.Path == "/api/present.host" && r.Method == http.MethodGet:
+		writeJSON(w, s.App.DesktopHost())
+	case r.URL.Path == "/api/present.open" && r.Method == http.MethodPost:
+		s.presentOpen(w, r)
 	case r.URL.Path == "/api/session/uploadFileBinary":
 		s.upload(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
@@ -448,4 +453,19 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+func (s *Server) presentOpen(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	seq, err1 := strconv.Atoi(q.Get("seq"))
+	index, err2 := strconv.Atoi(q.Get("index"))
+	if err1 != nil || err2 != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if err := s.App.OpenPresented(q.Get("sessionId"), seq, index, q.Get("action") == "reveal"); err != nil {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

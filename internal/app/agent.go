@@ -84,7 +84,7 @@ func (a *App) toolset(s *session) []llm.Tool {
 	list := append(tools.Definitions(), subagentTool, agentOutputTool, agentStopTool, agentSendTool, askTool, searchSessionsTool)
 	list = append(list, goalTools...)
 	list = append(list, scheduleTools...)
-	list = append(list, worktreeTool, lspTool)
+	list = append(list, worktreeTool, lspTool, presentTool, writeDocumentTool)
 	if _, planning := a.saved.Plans[s.ID]; planning {
 		list = append(list, exitPlanTool)
 	}
@@ -332,6 +332,8 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 				outs[i], errs[i] = a.goalTool(s, call.Name, call.Arguments)
 			case searchSessionsTool.Name:
 				outs[i], errs[i] = a.searchSessions(s, call.Arguments)
+			case presentTool.Name:
+				outs[i], errs[i] = a.present(s, envs[i], turn, call)
 			}
 		}
 		cwd, search := s.Cwd, a.search
@@ -345,7 +347,7 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 				switch {
 				case ctx.Err() != nil:
 					errs[i] = ctx.Err()
-				case call.Name == "create_goal" || call.Name == "get_goal" || call.Name == "update_goal" || call.Name == searchSessionsTool.Name:
+				case call.Name == "create_goal" || call.Name == "get_goal" || call.Name == "update_goal" || call.Name == searchSessionsTool.Name || call.Name == presentTool.Name:
 					// answered above, with the lock held
 				case call.Name == subagentTool.Name && inBackground(call.Arguments):
 					outs[i], errs[i] = a.startAgent(s, helpers[i], call.Arguments)
@@ -369,6 +371,8 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 					outs[i], images[i], errs[i] = a.readImage(envs[i], call.Arguments)
 				case call.Name == "read" && document.Is(imagePath(call.Arguments)):
 					outs[i], errs[i] = readDocument(envs[i], call.Arguments)
+				case call.Name == writeDocumentTool.Name:
+					outs[i], errs[i] = writeDocument(envs[i], call.Arguments)
 				case call.Name == worktreeTool.Name:
 					outs[i], errs[i] = worktree(ctx, envs[i], approvals[i], call.Arguments)
 				case call.Name == lspTool.Name:

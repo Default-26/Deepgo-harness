@@ -17,6 +17,9 @@ keeping its lightweight, single-binary design.
   default permission mode, and shell, agent, and system prompt options.
 - Added the Subagents panel: each helper is kept as a read-only conversation
   that can be opened and stopped.
+- Added `write_document` for Word, Excel, and PowerPoint files (text, tables,
+  and slides; no pictures or custom styling), and `present`, which shows
+  finished files as cards in the chat.
 - Added `/plan`, `/goal`, `/save`, session forking, scheduled prompts, and
   interactive shell jobs.
 - Added a terminal panel, including ConPTY support on Windows.

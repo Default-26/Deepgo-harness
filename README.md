@@ -184,6 +184,10 @@ The interface includes controls that are not yet backed by DeepGo, including
 plugins, feedback, and remote connections. These controls may do nothing or report that they are not supported yet.
 The [roadmap](docs/roadmap.md) tracks implemented features and known gaps.
 
+The agent can create simple Word, Excel, and PowerPoint files and present them
+as cards under its reply. Opening a card uses the default program for document
+and image types; for anything else, DeepGo only shows the containing folder.
+
 Settings are saved in `~/.deepgo/settings.json`. Providers added on the
 **Models** settings page work alongside those added in **APIs & MCP**; the
 protocol must be OpenAI Chat Completions, OpenAI Responses, or Anthropic

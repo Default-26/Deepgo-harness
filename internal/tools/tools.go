@@ -240,3 +240,50 @@ func (env Env) ReadBytes(path string, limit int64) ([]byte, error) {
 	}
 	return os.ReadFile(full)
 }
+
+// Regular returns the real path of a regular file inside the workspace.
+func (env Env) Regular(path string) (string, error) {
+	full, err := env.target(path)
+	if err != nil {
+		return "", err
+	}
+	root, err := resolve("/", env.Workspace)
+	if err != nil {
+		return "", err
+	}
+	if !within(root, full) {
+		return "", errors.New("the file is outside the workspace")
+	}
+	if _, err := regular(full); err != nil {
+		return "", err
+	}
+	return full, nil
+}
+
+// WriteBytes replaces a binary file, with the same access rules as write.
+func (env Env) WriteBytes(path string, data []byte) (string, error) {
+	full, err := env.target(path)
+	if err != nil {
+		return "", err
+	}
+	root, err := resolve("/", env.Workspace)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case env.Mode == ReadOnly:
+		return "", errors.New("denied: the session is read-only")
+	case env.Mode != FullAccess && !within(root, full):
+		return "", errors.New("denied: path is outside the workspace")
+	}
+	perm := fs.FileMode(0o644)
+	if info, err := regular(full); err == nil {
+		perm = info.Mode().Perm()
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return "", err
+	}
+	return full, writeAtomic(full, data, perm)
+}
