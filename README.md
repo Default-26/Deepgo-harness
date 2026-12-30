@@ -156,6 +156,7 @@ Additional notes:
 | MCP servers (stdio and HTTP) | In **APIs & MCP**, provide the usual `mcpServers` JSON configuration. HTTP servers that use OAuth show a **Sign in** button. |
 | Skills | Add `SKILL.md` folders under project `.agents/skills`, `.claude/skills`, or `.dsh/skills`, or under `~/.agents/skills` or `~/.claude/skills`. |
 | Subagents | Ask the model to delegate work; subagents can also run in the background, where the agent can send them messages. |
+| Agent teams | Turn on **Agent teamwork** in the model menu: the agent and its helpers share a task board (claims, dependencies) and can message each other. Teammates are helpers started by the main agent, not separate long-lived sessions. |
 | Questions | The agent can ask questions using a chat card. |
 | Images and text files | Paste or attach files; the agent can also open image files (PNG, JPEG, GIF, WebP). |
 | PDF and Office files | Attach a PDF, Word, Excel, or PowerPoint file, or let the agent read it. Text only; no layout or scanned pages. |

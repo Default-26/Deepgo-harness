@@ -171,4 +171,7 @@ func (a *App) childProjections(s *session, p M) {
 		timing = t
 	}
 	p["subagentCatalog"], p["subagent"], p["subagentTiming"] = catalog, identity, timing
+	if s.ParentID == "" {
+		p["agentTeam"] = teamProjection(s)
+	}
 }

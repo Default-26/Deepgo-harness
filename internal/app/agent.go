@@ -67,6 +67,10 @@ func (a *App) systemPrompt(s *session) string {
 	if _, planning := a.saved.Plans[s.ID]; planning {
 		p += "\n\nPlan mode: investigate only, change nothing. When the plan is ready, call exit_plan_mode."
 	}
+	if teamEnabled(s) {
+		p += "\n\nAgent Teams is on: split larger work into tasks on the shared board (team_task_create), " +
+			"then start background helpers to claim and complete them."
+	}
 	if suffix := a.prefString("system-prompt", "personaSuffix"); suffix != "" {
 		p += "\n\n" + suffix
 	}
@@ -87,6 +91,9 @@ func (a *App) toolset(s *session) []llm.Tool {
 	list = append(list, worktreeTool, lspTool, presentTool, writeDocumentTool)
 	if _, planning := a.saved.Plans[s.ID]; planning {
 		list = append(list, exitPlanTool)
+	}
+	if teamEnabled(s) {
+		list = append(list, teamTools...)
 	}
 	if len(a.mcp) > 0 {
 		list = append(list, resourceTools...)
@@ -335,6 +342,9 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 			case presentTool.Name:
 				outs[i], errs[i] = a.present(s, envs[i], turn, call)
 			}
+			if isTeamTool(call.Name) {
+				outs[i], errs[i] = a.teamTool(s, mainAgent, s.ID, call.Name, call.Arguments)
+			}
 		}
 		cwd, search := s.Cwd, a.search
 		a.mu.Unlock()
@@ -347,7 +357,7 @@ func (a *App) runTools(ctx context.Context, s *session, turn, step int, calls []
 				switch {
 				case ctx.Err() != nil:
 					errs[i] = ctx.Err()
-				case call.Name == "create_goal" || call.Name == "get_goal" || call.Name == "update_goal" || call.Name == searchSessionsTool.Name || call.Name == presentTool.Name:
+				case call.Name == "create_goal" || call.Name == "get_goal" || call.Name == "update_goal" || call.Name == searchSessionsTool.Name || call.Name == presentTool.Name || isTeamTool(call.Name):
 					// answered above, with the lock held
 				case call.Name == subagentTool.Name && inBackground(call.Arguments):
 					outs[i], errs[i] = a.startAgent(s, helpers[i], call.Arguments)
@@ -419,8 +429,14 @@ func (a *App) helper(s *session, env tools.Env, approve func(context.Context, st
 		list = append(list, searchTool)
 	}
 	list = append(list, a.mcpTools()...)
+	system := a.systemPrompt(s)
+	if teamEnabled(s) {
+		list = append(append(list, teamTools...), memberTools...)
+		system += "\n\nYou belong to an agent team. Claim a task on the shared board before working on it and complete it when done. " +
+			"Use agent_send to message \"main\" or another member."
+	}
 	return helper{parent: s.ID, sel: sel, client: ep.client, env: env, cwd: s.Cwd, search: a.search, approve: approve,
-		request: llm.Request{Model: sel.Model, System: a.systemPrompt(s), Tools: list, Effort: effort, MaxTokens: ep.maxTokens()}}, nil
+		request: llm.Request{Model: sel.Model, System: system, Tools: list, Effort: effort, MaxTokens: ep.maxTokens()}}, nil
 }
 
 func (a *App) approver(s *session, call llm.Block) func(context.Context, string, string) (bool, error) {

@@ -19,12 +19,7 @@ schedule.
 | Scheduling | Scheduled prompts while DeepGo is open |
 | MCP resources | List and read MCP resources |
 | Code tools | Language server queries and git worktrees |
-
-## Planned
-
-The following gaps are known; their order does not indicate a delivery date:
-
-1. Agent teams and direct messaging between agents.
+| Agent teams | Shared task board and messages between the main agent and its helpers |
 
 ## Out of scope or dependent on external services
 

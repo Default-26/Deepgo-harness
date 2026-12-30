@@ -58,6 +58,7 @@ func (a *App) startAgent(s *session, h helper, raw string) (string, error) {
 	}
 	id := fmt.Sprintf("agent-%d", len(s.agents)+1)
 	s.agents[id] = x
+	h.name = id
 	go func() {
 		x.out, x.err = a.runSubagent(ctx, h, raw)
 		cancel()
@@ -91,7 +92,7 @@ func (a *App) agentControl(ctx context.Context, s *session, tool, raw string) (s
 		default:
 		}
 		select {
-		case x.inbox <- in.Text:
+		case x.inbox <- mainAgent + ": " + in.Text:
 			return "Sent to " + in.ID, nil
 		default:
 			return "", errors.New(in.ID + " has too many unread messages")

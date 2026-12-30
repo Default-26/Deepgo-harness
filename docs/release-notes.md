@@ -15,6 +15,8 @@ keeping its lightweight, single-binary design.
 - Added OAuth sign-in for HTTP MCP servers and messages to background subagents.
 - Settings are now saved, including providers added on the Models page, the
   default permission mode, and shell, agent, and system prompt options.
+- Added Agent Teams: a shared task board with owners and dependencies, and
+  messages between the main agent and its helpers.
 - Added the Subagents panel: each helper is kept as a read-only conversation
   that can be opened and stopped.
 - Added `write_document` for Word, Excel, and PowerPoint files (text, tables,

@@ -34,6 +34,7 @@ type helper struct {
 	inbox   <-chan string                                       // messages to a background helper
 	parent  string                                              // session that started it
 	sel     Selection
+	name    string // its id in the team; a foreground helper goes by its label
 }
 
 func (a *App) runSubagent(ctx context.Context, h helper, raw string) (report string, err error) {
@@ -73,7 +74,7 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (report str
 		// Messages sent meanwhile are read before going on or finishing.
 		var mail []llm.Message
 		for len(h.inbox) > 0 {
-			mail = append(mail, llm.Message{Role: "user", Blocks: []llm.Block{{Type: "text", Text: "Message from the main agent: " + <-h.inbox}}})
+			mail = append(mail, llm.Message{Role: "user", Blocks: []llm.Block{{Type: "text", Text: "Message from " + <-h.inbox}}})
 		}
 		if len(calls) == 0 && len(mail) > 0 {
 			req.Messages = append(req.Messages, mail...)
@@ -99,6 +100,8 @@ func (a *App) runSubagent(ctx context.Context, h helper, raw string) (report str
 					out, err := "", ctx.Err()
 					switch {
 					case err != nil:
+					case isTeamTool(call.Name) || call.Name == agentSendTool.Name:
+						out, err = a.memberCall(h, label, call)
 					case call.Name == skillTool.Name:
 						out, err = a.loadSkill(h.cwd, call.Arguments)
 					case strings.HasPrefix(call.Name, "mcp__"):
@@ -135,4 +138,26 @@ func inBackground(raw string) bool {
 	}
 	json.Unmarshal([]byte(raw), &in)
 	return in.Background
+}
+
+// memberCall runs a team tool for a helper.
+func (a *App) memberCall(h helper, label string, call llm.Block) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	root := a.sessions[h.parent]
+	if root == nil || !teamEnabled(root) {
+		return "", errors.New("Agent Teams is off for this session")
+	}
+	name := cmp.Or(h.name, label)
+	if call.Name == agentSendTool.Name {
+		var in struct {
+			ID   string `json:"agent_id"`
+			Text string `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(call.Arguments), &in); err != nil {
+			return "", err
+		}
+		return a.teamMessage(root, name, in.ID, in.Text)
+	}
+	return a.teamTool(root, name, name, call.Name, call.Arguments)
 }

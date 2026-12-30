@@ -76,6 +76,12 @@ func (a *App) Call(method string, raw json.RawMessage) (any, error) {
 		defer a.mu.Unlock()
 		return a.goalCall(method, raw)
 	}
+	if method == "agentTeams/setEnabled" {
+		return a.setTeam(raw)
+	}
+	if method == "workspace/checkResources" {
+		return checkResources(raw)
+	}
 	if method == "llm/discoverModels" {
 		return a.discoverModels(raw)
 	}
@@ -680,4 +686,28 @@ func (a *App) EnsureWorkspace(path string, always bool) error {
 	}
 	_, _, err := a.addWorkspace(path)
 	return err
+}
+
+// checkResources reports which saved workspace directories are no longer there.
+func checkResources(raw json.RawMessage) (any, error) {
+	type resource struct {
+		Kind string `json:"kind"`
+		Path string `json:"path"`
+	}
+	var in struct {
+		Request struct {
+			Resources []resource `json:"resources"`
+		} `json:"request"`
+		Resources []resource `json:"resources"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, err
+	}
+	gone := []resource{}
+	for _, r := range append(in.Request.Resources, in.Resources...) {
+		if info, err := os.Stat(r.Path); err != nil || !info.IsDir() {
+			gone = append(gone, r)
+		}
+	}
+	return M{"unavailable": gone}, nil
 }
