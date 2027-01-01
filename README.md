@@ -17,7 +17,11 @@
 </p>
 
 <p align="center">
-  <img src="brand/screenshot.png" width="800" alt="DeepGo web interface">
+  <img src="brand/team.png" width="800" alt="A DeepGo chat with subagents, shared tasks and a presented Word file">
+</p>
+
+<p align="center">
+  <sub>Agent teamwork, a subagent and a presented file. The replies come from a scripted demo model; the file edits, tests and document are real tool runs.</sub>
 </p>
 
 DeepGo packages a coding-agent web interface and its Go backend into one
@@ -41,26 +45,26 @@ and does not require Node.js.
 ## Highlights
 
 - **Fast startup:** no separate JavaScript runtime to launch.
-- **Small footprint:** approximately 20 MB, including the web interface.
+- **Small footprint:** approximately 22 MB, including the web interface.
 - **Simple setup:** no Node.js installation or `npm install` required.
 - **Flexible model providers:** DeepSeek and compatible OpenAI- or
   Anthropic-style APIs.
 - **Familiar interface:** based on the DeepSeek Harness web UI.
-- **Go backend:** approximately 3,800 lines of Go.
+- **Go backend:** approximately 12,000 lines of Go, not counting tests.
 
 ## Benchmarks
 
 | Measurement | DeepGo | DeepSeek Harness 0.4.0-alpha.1 |
 |---|---:|---:|
-| Time to first page response | **~20 ms** | ~2,300 ms |
-| Idle memory with the UI open (PSS) | **~57 MB** | ~216 MB |
-| Installed size | **~20 MB** | ~850 MB, plus Node.js |
+| Time to first page response | **~15 ms** | ~1,570 ms |
+| Idle memory with the UI open (PSS) | **~53 MB** | ~215 MB |
+| Installed size | **~22 MB** | ~750 MB, plus Node.js |
 
 Results are medians of nine runs after one warm-up run on Linux x86_64
-(2 vCPU Xeon 2.1 GHz, 8 GB RAM). The original was run with Node.js 24.24.0.
+(2 vCPU Xeon 2.3 GHz, 8 GB RAM). The original was run with Node.js 24.24.0.
 Memory covers the server process tree, not the browser. Installed size compares
 the DeepGo binary with `node_modules` after installing `@deepseek-ai/dsh` from
-npm.
+npm, leaving out the Node.js runtime itself. Measured on 2027-01-01 at v0.5.0.
 
 These figures compare startup and footprint only. DeepSeek Harness currently
 supports more features than DeepGo; see [Current limitations](#current-limitations).

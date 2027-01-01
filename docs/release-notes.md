@@ -33,7 +33,7 @@ keeping its lightweight, single-binary design.
 
 - Distributed as one binary for Linux, macOS, and Windows on amd64 and arm64.
 - Added a borderless Windows application window backed by WebView2.
-- Runs without Node.js and has an installed size of approximately 20 MB.
+- Runs without Node.js and has an installed size of approximately 22 MB.
 
 ### Reliability and tools
 

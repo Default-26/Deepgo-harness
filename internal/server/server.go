@@ -87,6 +87,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.stream(w, r)
 	case r.URL.Path == "/api/present.host" && r.Method == http.MethodGet:
 		writeJSON(w, s.App.DesktopHost())
+	case r.URL.Path == "/api/present.open" && r.Method == http.MethodGet:
+		// The "Open with" menu asks which applications can open the file; DeepGo
+		// offers none, so the card keeps its open and reveal actions.
+		w.Header().Set("content-type", "application/json")
+		w.Write([]byte("[]"))
 	case r.URL.Path == "/api/present.open" && r.Method == http.MethodPost:
 		s.presentOpen(w, r)
 	case r.URL.Path == "/api/session/uploadFileBinary":
