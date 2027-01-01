@@ -9,6 +9,8 @@
   The DeepSeek Harness web interface, powered by a Go backend.
 </p>
 
+<p align="center"><a href="README.fa.md">فارسی</a></p>
+
 <p align="center">
   <a href="https://github.com/Default-26/Deepgo-harness/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Default-26/Deepgo-harness"></a>
   <img alt="Go 1.27.5+" src="https://img.shields.io/badge/Go-1.27.5+-00ADD8?logo=go&logoColor=white">
@@ -30,6 +32,7 @@ and does not require Node.js.
 
 ## Contents
 
+- [Why DeepGo](#why-deepgo)
 - [Highlights](#highlights)
 - [Benchmarks](#benchmarks)
 - [Install and build](#install-and-build)
@@ -41,6 +44,17 @@ and does not require Node.js.
 - [Development](#development)
 - [Contributing](#contributing)
 - [Credits and attribution](#credits-and-attribution)
+
+## Why DeepGo
+
+DeepGo is a community fork of DeepSeek Harness. It keeps the web interface and
+replaces the backend with Go, so there is one binary to download and no Node.js
+to set up. It starts quickly and uses about a quarter of the original's idle
+server memory ([measurements below](#benchmarks)).
+
+The trade-off: the original has more features (Cordis plugins, for example, are
+not supported), and DeepGo is an early project. Feedback and bug reports are
+welcome.
 
 ## Highlights
 
@@ -252,6 +266,8 @@ DeepGo is an independent Go reimplementation of the backend for
 web interface is used here under the MIT license. The gopher in the DeepGo
 logo is adapted from the Go gopher by Renee French, licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Much of the Go backend was written with Claude.
 
 DeepGo is not affiliated with or endorsed by DeepSeek or the Go project.
 See [NOTICE.md](NOTICE.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
